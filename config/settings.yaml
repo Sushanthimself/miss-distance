@@ -1,0 +1,29 @@
+# ============================================================
+# Satellite Collision Risk Analyzer — Configuration
+# ============================================================
+
+screening:
+  # Broad-phase: altitude margin added to input satellite's
+  # perigee/apogee envelope when checking for overlap (km).
+  altitude_margin_km: 50.0
+
+  # Narrow-phase: maximum miss distance to retain a candidate
+  # as a potential conjunction event (km).
+  miss_distance_threshold_km: 50.0
+
+propagation:
+  # How far into the future to propagate from "now" (hours).
+  forecast_hours: 24.0
+
+  # Time step between propagation samples (seconds).
+  time_step_seconds: 60.0
+
+risk_levels:
+  # Miss-distance boundaries for risk classification (km).
+  high_km: 10.0
+  medium_km: 25.0
+  low_km: 50.0
+
+output:
+  default_json_path: "data/processed/at_risk_satellites.json"
+  default_csv_path: "data/processed/at_risk_satellites.csv"

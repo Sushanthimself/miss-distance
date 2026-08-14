@@ -1,0 +1,1072 @@
+[
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 48471,
+    "candidate_name": "STARLINK-2684",
+    "tca_utc": "2026-08-10T21:15:51Z",
+    "min_distance_km": 12.9965,
+    "relative_velocity_kms": 1.0987,
+    "risk_level": "MEDIUM"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 48577,
+    "candidate_name": "STARLINK-2231",
+    "tca_utc": "2026-08-10T12:34:51Z",
+    "min_distance_km": 14.0859,
+    "relative_velocity_kms": 5.5243,
+    "risk_level": "MEDIUM"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 64745,
+    "candidate_name": "STARLINK-34581",
+    "tca_utc": "2026-08-10T20:28:51Z",
+    "min_distance_km": 14.6497,
+    "relative_velocity_kms": 0.2005,
+    "risk_level": "MEDIUM"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 65671,
+    "candidate_name": "STARLINK-35194",
+    "tca_utc": "2026-08-10T13:22:51Z",
+    "min_distance_km": 17.4872,
+    "relative_velocity_kms": 10.3527,
+    "risk_level": "MEDIUM"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 68855,
+    "candidate_name": "STARLINK-37467",
+    "tca_utc": "2026-08-10T15:38:51Z",
+    "min_distance_km": 17.7065,
+    "relative_velocity_kms": 8.2684,
+    "risk_level": "MEDIUM"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 48142,
+    "candidate_name": "STARLINK-2485",
+    "tca_utc": "2026-08-11T05:01:51Z",
+    "min_distance_km": 17.7775,
+    "relative_velocity_kms": 2.9249,
+    "risk_level": "MEDIUM"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 52359,
+    "candidate_name": "STARLINK-3853",
+    "tca_utc": "2026-08-11T01:12:51Z",
+    "min_distance_km": 18.3262,
+    "relative_velocity_kms": 4.1405,
+    "risk_level": "MEDIUM"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 68036,
+    "candidate_name": "STARLINK-36906",
+    "tca_utc": "2026-08-11T03:02:51Z",
+    "min_distance_km": 19.4246,
+    "relative_velocity_kms": 5.8766,
+    "risk_level": "MEDIUM"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 59577,
+    "candidate_name": "STARLINK-31692",
+    "tca_utc": "2026-08-11T07:33:51Z",
+    "min_distance_km": 19.4302,
+    "relative_velocity_kms": 3.1521,
+    "risk_level": "MEDIUM"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 48289,
+    "candidate_name": "STARLINK-2545",
+    "tca_utc": "2026-08-10T16:23:51Z",
+    "min_distance_km": 20.1351,
+    "relative_velocity_kms": 9.7039,
+    "risk_level": "MEDIUM"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 55481,
+    "candidate_name": "STARLINK-5694",
+    "tca_utc": "2026-08-10T23:53:51Z",
+    "min_distance_km": 20.739,
+    "relative_velocity_kms": 1.4635,
+    "risk_level": "MEDIUM"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 67521,
+    "candidate_name": "STARLINK-36444",
+    "tca_utc": "2026-08-10T17:09:51Z",
+    "min_distance_km": 21.0846,
+    "relative_velocity_kms": 2.3501,
+    "risk_level": "MEDIUM"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 57965,
+    "candidate_name": "STARLINK-30524",
+    "tca_utc": "2026-08-11T02:17:51Z",
+    "min_distance_km": 21.7923,
+    "relative_velocity_kms": 1.3652,
+    "risk_level": "MEDIUM"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 50822,
+    "candidate_name": "STARLINK-3343",
+    "tca_utc": "2026-08-10T16:34:51Z",
+    "min_distance_km": 22.4416,
+    "relative_velocity_kms": 1.0274,
+    "risk_level": "MEDIUM"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 57999,
+    "candidate_name": "STARLINK-30552",
+    "tca_utc": "2026-08-10T15:57:51Z",
+    "min_distance_km": 22.6688,
+    "relative_velocity_kms": 8.3273,
+    "risk_level": "MEDIUM"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 57113,
+    "candidate_name": "STARLINK-6142",
+    "tca_utc": "2026-08-11T04:55:51Z",
+    "min_distance_km": 23.3926,
+    "relative_velocity_kms": 5.2127,
+    "risk_level": "MEDIUM"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 56018,
+    "candidate_name": "STARLINK-5945",
+    "tca_utc": "2026-08-11T00:31:51Z",
+    "min_distance_km": 23.6151,
+    "relative_velocity_kms": 6.7155,
+    "risk_level": "MEDIUM"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 48093,
+    "candidate_name": "STARLINK-2404",
+    "tca_utc": "2026-08-11T00:20:51Z",
+    "min_distance_km": 24.0384,
+    "relative_velocity_kms": 2.7298,
+    "risk_level": "MEDIUM"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 46074,
+    "candidate_name": "STARLINK-1549",
+    "tca_utc": "2026-08-11T06:30:51Z",
+    "min_distance_km": 24.5017,
+    "relative_velocity_kms": 7.9009,
+    "risk_level": "MEDIUM"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 59255,
+    "candidate_name": "STARLINK-31629",
+    "tca_utc": "2026-08-11T05:50:51Z",
+    "min_distance_km": 25.3153,
+    "relative_velocity_kms": 0.1727,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 48483,
+    "candidate_name": "STARLINK-2531",
+    "tca_utc": "2026-08-10T10:19:51Z",
+    "min_distance_km": 25.6326,
+    "relative_velocity_kms": 1.4201,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 55453,
+    "candidate_name": "STARLINK-5684",
+    "tca_utc": "2026-08-11T07:06:51Z",
+    "min_distance_km": 25.7428,
+    "relative_velocity_kms": 1.4685,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 69241,
+    "candidate_name": "STARLINK-37742",
+    "tca_utc": "2026-08-10T18:26:51Z",
+    "min_distance_km": 25.7605,
+    "relative_velocity_kms": 12.0484,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 62146,
+    "candidate_name": "STARLINK-32384",
+    "tca_utc": "2026-08-11T00:46:51Z",
+    "min_distance_km": 25.9962,
+    "relative_velocity_kms": 11.3524,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 59506,
+    "candidate_name": "STARLINK-31524",
+    "tca_utc": "2026-08-10T13:03:51Z",
+    "min_distance_km": 26.3929,
+    "relative_velocity_kms": 1.3538,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 63782,
+    "candidate_name": "STARLINK-33842",
+    "tca_utc": "2026-08-10T13:35:51Z",
+    "min_distance_km": 26.6363,
+    "relative_velocity_kms": 7.2901,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 57902,
+    "candidate_name": "STARLINK-30462",
+    "tca_utc": "2026-08-10T09:20:51Z",
+    "min_distance_km": 26.6522,
+    "relative_velocity_kms": 2.309,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 52364,
+    "candidate_name": "STARLINK-3820",
+    "tca_utc": "2026-08-11T03:32:51Z",
+    "min_distance_km": 26.9126,
+    "relative_velocity_kms": 3.379,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 57127,
+    "candidate_name": "STARLINK-6165",
+    "tca_utc": "2026-08-10T13:17:51Z",
+    "min_distance_km": 27.2421,
+    "relative_velocity_kms": 5.1563,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 48602,
+    "candidate_name": "STARLINK-2713",
+    "tca_utc": "2026-08-11T02:37:51Z",
+    "min_distance_km": 27.3428,
+    "relative_velocity_kms": 6.7269,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 55465,
+    "candidate_name": "STARLINK-5674",
+    "tca_utc": "2026-08-10T23:17:51Z",
+    "min_distance_km": 27.4218,
+    "relative_velocity_kms": 1.4563,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 47399,
+    "candidate_name": "STARLINK-2121",
+    "tca_utc": "2026-08-11T06:21:51Z",
+    "min_distance_km": 27.7159,
+    "relative_velocity_kms": 11.6288,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 62320,
+    "candidate_name": "STARLINK-32481",
+    "tca_utc": "2026-08-10T11:05:51Z",
+    "min_distance_km": 28.9071,
+    "relative_velocity_kms": 0.1535,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 55497,
+    "candidate_name": "STARLINK-5363",
+    "tca_utc": "2026-08-10T16:04:51Z",
+    "min_distance_km": 29.0514,
+    "relative_velocity_kms": 1.4756,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 56535,
+    "candidate_name": "STARLINK-6309",
+    "tca_utc": "2026-08-11T04:04:51Z",
+    "min_distance_km": 29.4252,
+    "relative_velocity_kms": 9.1973,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 59523,
+    "candidate_name": "STARLINK-31476",
+    "tca_utc": "2026-08-10T14:47:51Z",
+    "min_distance_km": 29.4859,
+    "relative_velocity_kms": 2.0427,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 57146,
+    "candidate_name": "STARLINK-5791",
+    "tca_utc": "2026-08-10T14:50:51Z",
+    "min_distance_km": 29.5378,
+    "relative_velocity_kms": 6.6564,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 62893,
+    "candidate_name": "STARLINK-32892",
+    "tca_utc": "2026-08-10T17:51:51Z",
+    "min_distance_km": 29.9133,
+    "relative_velocity_kms": 1.5818,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 63280,
+    "candidate_name": "STARLINK-33646",
+    "tca_utc": "2026-08-11T08:00:51Z",
+    "min_distance_km": 29.9508,
+    "relative_velocity_kms": 8.2889,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 62050,
+    "candidate_name": "STARLINK-32492",
+    "tca_utc": "2026-08-10T22:39:51Z",
+    "min_distance_km": 29.9548,
+    "relative_velocity_kms": 6.6745,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 57138,
+    "candidate_name": "STARLINK-5336",
+    "tca_utc": "2026-08-11T06:28:51Z",
+    "min_distance_km": 30.9223,
+    "relative_velocity_kms": 6.7082,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 57093,
+    "candidate_name": "STARLINK-6229",
+    "tca_utc": "2026-08-11T00:36:51Z",
+    "min_distance_km": 31.177,
+    "relative_velocity_kms": 9.9558,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 45222,
+    "candidate_name": "STARLINK-1191",
+    "tca_utc": "2026-08-10T13:00:51Z",
+    "min_distance_km": 31.8641,
+    "relative_velocity_kms": 12.1989,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 59027,
+    "candidate_name": "STARLINK-30863",
+    "tca_utc": "2026-08-11T02:04:51Z",
+    "min_distance_km": 32.8526,
+    "relative_velocity_kms": 5.2327,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 63783,
+    "candidate_name": "STARLINK-33892",
+    "tca_utc": "2026-08-10T21:24:51Z",
+    "min_distance_km": 33.6609,
+    "relative_velocity_kms": 7.2647,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 62429,
+    "candidate_name": "STARLINK-32418",
+    "tca_utc": "2026-08-11T00:58:51Z",
+    "min_distance_km": 33.8089,
+    "relative_velocity_kms": 2.39,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 62145,
+    "candidate_name": "STARLINK-32374",
+    "tca_utc": "2026-08-11T08:35:51Z",
+    "min_distance_km": 34.0615,
+    "relative_velocity_kms": 11.3536,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 55495,
+    "candidate_name": "STARLINK-5100",
+    "tca_utc": "2026-08-11T04:03:51Z",
+    "min_distance_km": 34.6636,
+    "relative_velocity_kms": 1.8441,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 67345,
+    "candidate_name": "STARLINK-35676",
+    "tca_utc": "2026-08-10T20:15:51Z",
+    "min_distance_km": 35.0093,
+    "relative_velocity_kms": 9.1654,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 59539,
+    "candidate_name": "STARLINK-31539",
+    "tca_utc": "2026-08-10T13:40:51Z",
+    "min_distance_km": 35.4358,
+    "relative_velocity_kms": 1.6644,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 55357,
+    "candidate_name": "STARLINK-5651",
+    "tca_utc": "2026-08-11T07:15:51Z",
+    "min_distance_km": 35.8474,
+    "relative_velocity_kms": 3.3105,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 68750,
+    "candidate_name": "STARLINK-37350",
+    "tca_utc": "2026-08-11T01:56:51Z",
+    "min_distance_km": 36.068,
+    "relative_velocity_kms": 11.7283,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 64167,
+    "candidate_name": "STARLINK-34309",
+    "tca_utc": "2026-08-10T14:10:51Z",
+    "min_distance_km": 36.088,
+    "relative_velocity_kms": 10.8665,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 58514,
+    "candidate_name": "STARLINK-30983",
+    "tca_utc": "2026-08-11T07:39:51Z",
+    "min_distance_km": 36.3357,
+    "relative_velocity_kms": 10.2633,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 57608,
+    "candidate_name": "STARLINK-30258",
+    "tca_utc": "2026-08-11T02:55:51Z",
+    "min_distance_km": 36.7768,
+    "relative_velocity_kms": 9.2006,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 59685,
+    "candidate_name": "STARLINK-32085",
+    "tca_utc": "2026-08-10T18:17:51Z",
+    "min_distance_km": 37.0298,
+    "relative_velocity_kms": 7.8132,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 69493,
+    "candidate_name": "STARLINK-37855",
+    "tca_utc": "2026-08-11T08:05:51Z",
+    "min_distance_km": 37.1727,
+    "relative_velocity_kms": 9.1926,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 59320,
+    "candidate_name": "STARLINK-31402",
+    "tca_utc": "2026-08-11T01:29:51Z",
+    "min_distance_km": 37.2252,
+    "relative_velocity_kms": 11.223,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 58057,
+    "candidate_name": "STARLINK-30541",
+    "tca_utc": "2026-08-10T11:13:51Z",
+    "min_distance_km": 37.604,
+    "relative_velocity_kms": 5.2227,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 68119,
+    "candidate_name": "STARLINK-36850",
+    "tca_utc": "2026-08-11T07:01:51Z",
+    "min_distance_km": 37.6682,
+    "relative_velocity_kms": 5.7345,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 58855,
+    "candidate_name": "STARLINK-31237",
+    "tca_utc": "2026-08-11T04:53:51Z",
+    "min_distance_km": 37.8791,
+    "relative_velocity_kms": 7.7899,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 63025,
+    "candidate_name": "STARLINK-32926",
+    "tca_utc": "2026-08-10T10:39:51Z",
+    "min_distance_km": 37.9493,
+    "relative_velocity_kms": 1.3681,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 53973,
+    "candidate_name": "STARLINK-5156",
+    "tca_utc": "2026-08-10T14:18:51Z",
+    "min_distance_km": 38.7536,
+    "relative_velocity_kms": 6.7569,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 63745,
+    "candidate_name": "KUIPER-00032",
+    "tca_utc": "2026-08-10T16:08:51Z",
+    "min_distance_km": 38.8073,
+    "relative_velocity_kms": 12.1049,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 57088,
+    "candidate_name": "STARLINK-6257",
+    "tca_utc": "2026-08-10T16:47:51Z",
+    "min_distance_km": 39.4608,
+    "relative_velocity_kms": 9.9714,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 55998,
+    "candidate_name": "STARLINK-5902",
+    "tca_utc": "2026-08-10T10:28:51Z",
+    "min_distance_km": 39.7067,
+    "relative_velocity_kms": 7.7996,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 56890,
+    "candidate_name": "STARLINK-5528",
+    "tca_utc": "2026-08-10T17:33:51Z",
+    "min_distance_km": 39.7624,
+    "relative_velocity_kms": 9.5828,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 60214,
+    "candidate_name": "CZ-6A R/B",
+    "tca_utc": "2026-08-10T18:49:51Z",
+    "min_distance_km": 40.0,
+    "relative_velocity_kms": 9.7915,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 43146,
+    "candidate_name": "LKW-3",
+    "tca_utc": "2026-08-11T02:30:51Z",
+    "min_distance_km": 40.2696,
+    "relative_velocity_kms": 14.4989,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 57984,
+    "candidate_name": "STARLINK-30516",
+    "tca_utc": "2026-08-11T06:01:51Z",
+    "min_distance_km": 40.2715,
+    "relative_velocity_kms": 2.3521,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 58735,
+    "candidate_name": "STARLINK-31157",
+    "tca_utc": "2026-08-11T05:37:51Z",
+    "min_distance_km": 40.8389,
+    "relative_velocity_kms": 9.5935,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 67326,
+    "candidate_name": "STARLINK-36430",
+    "tca_utc": "2026-08-10T10:02:51Z",
+    "min_distance_km": 40.8922,
+    "relative_velocity_kms": 1.6015,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 62661,
+    "candidate_name": "FLOCK 4G 2",
+    "tca_utc": "2026-08-11T08:15:51Z",
+    "min_distance_km": 40.9304,
+    "relative_velocity_kms": 13.3228,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 59210,
+    "candidate_name": "STARLINK-31520",
+    "tca_utc": "2026-08-10T14:57:51Z",
+    "min_distance_km": 41.0083,
+    "relative_velocity_kms": 2.5426,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 64008,
+    "candidate_name": "STARLINK-34163",
+    "tca_utc": "2026-08-10T20:37:51Z",
+    "min_distance_km": 41.0718,
+    "relative_velocity_kms": 2.7141,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 62571,
+    "candidate_name": "STARLINK-32773",
+    "tca_utc": "2026-08-10T14:51:51Z",
+    "min_distance_km": 41.6432,
+    "relative_velocity_kms": 4.2066,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 55571,
+    "candidate_name": "STARLINK-5739",
+    "tca_utc": "2026-08-10T13:34:51Z",
+    "min_distance_km": 41.7693,
+    "relative_velocity_kms": 3.6418,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 60263,
+    "candidate_name": "STARLINK-32148",
+    "tca_utc": "2026-08-10T21:48:51Z",
+    "min_distance_km": 41.8599,
+    "relative_velocity_kms": 10.969,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 53143,
+    "candidate_name": "STARLINK-4102",
+    "tca_utc": "2026-08-11T08:12:51Z",
+    "min_distance_km": 42.1445,
+    "relative_velocity_kms": 1.6728,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 65095,
+    "candidate_name": "STARLINK-34768",
+    "tca_utc": "2026-08-10T16:14:51Z",
+    "min_distance_km": 42.1907,
+    "relative_velocity_kms": 12.03,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 69124,
+    "candidate_name": "STARLINK-37726",
+    "tca_utc": "2026-08-10T09:26:51Z",
+    "min_distance_km": 42.3394,
+    "relative_velocity_kms": 13.456,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 59554,
+    "candidate_name": "STARLINK-31724",
+    "tca_utc": "2026-08-10T21:05:51Z",
+    "min_distance_km": 42.5698,
+    "relative_velocity_kms": 2.9207,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 52561,
+    "candidate_name": "STARLINK-3955",
+    "tca_utc": "2026-08-10T08:42:51Z",
+    "min_distance_km": 42.9204,
+    "relative_velocity_kms": 2.9295,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 59938,
+    "candidate_name": "STARLINK-31876",
+    "tca_utc": "2026-08-10T20:52:51Z",
+    "min_distance_km": 43.0088,
+    "relative_velocity_kms": 1.3592,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 46915,
+    "candidate_name": "PSLV R/B",
+    "tca_utc": "2026-08-11T07:35:51Z",
+    "min_distance_km": 43.0548,
+    "relative_velocity_kms": 6.4433,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 63148,
+    "candidate_name": "STARLINK-32937",
+    "tca_utc": "2026-08-11T00:30:51Z",
+    "min_distance_km": 43.1932,
+    "relative_velocity_kms": 4.2641,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 54614,
+    "candidate_name": "CZ-6A DEB",
+    "tca_utc": "2026-08-10T18:13:51Z",
+    "min_distance_km": 43.3011,
+    "relative_velocity_kms": 13.9094,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 59135,
+    "candidate_name": "VSP RF A1",
+    "tca_utc": "2026-08-10T14:33:51Z",
+    "min_distance_km": 43.4755,
+    "relative_velocity_kms": 14.7379,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 55579,
+    "candidate_name": "STARLINK-5754",
+    "tca_utc": "2026-08-10T23:44:51Z",
+    "min_distance_km": 43.7314,
+    "relative_velocity_kms": 3.3019,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 59125,
+    "candidate_name": "OBJECT AD",
+    "tca_utc": "2026-08-10T09:54:51Z",
+    "min_distance_km": 44.5238,
+    "relative_velocity_kms": 14.7726,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 56034,
+    "candidate_name": "STARLINK-5782",
+    "tca_utc": "2026-08-11T08:20:51Z",
+    "min_distance_km": 44.6608,
+    "relative_velocity_kms": 6.6891,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 56953,
+    "candidate_name": "RUNNER-1 (TYVAK-1005)",
+    "tca_utc": "2026-08-11T01:35:51Z",
+    "min_distance_km": 45.7258,
+    "relative_velocity_kms": 14.7776,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 63647,
+    "candidate_name": "STARLINK-33729",
+    "tca_utc": "2026-08-10T15:55:51Z",
+    "min_distance_km": 46.5713,
+    "relative_velocity_kms": 3.3616,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 52628,
+    "candidate_name": "STARLINK-4001",
+    "tca_utc": "2026-08-11T04:29:51Z",
+    "min_distance_km": 47.2553,
+    "relative_velocity_kms": 10.7449,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 55572,
+    "candidate_name": "STARLINK-5732",
+    "tca_utc": "2026-08-11T05:12:51Z",
+    "min_distance_km": 47.4354,
+    "relative_velocity_kms": 3.5836,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 66850,
+    "candidate_name": "STARLINK-36105",
+    "tca_utc": "2026-08-11T05:19:51Z",
+    "min_distance_km": 47.5507,
+    "relative_velocity_kms": 1.6303,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 43758,
+    "candidate_name": "MINXSS-2",
+    "tca_utc": "2026-08-10T23:38:51Z",
+    "min_distance_km": 47.8088,
+    "relative_velocity_kms": 13.0167,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 63127,
+    "candidate_name": "CZ-2C R/B",
+    "tca_utc": "2026-08-10T12:48:51Z",
+    "min_distance_km": 48.2809,
+    "relative_velocity_kms": 14.2416,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 54830,
+    "candidate_name": "STARLINK-5394",
+    "tca_utc": "2026-08-10T12:12:51Z",
+    "min_distance_km": 48.5013,
+    "relative_velocity_kms": 11.2349,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 50180,
+    "candidate_name": "STARLINK-3265",
+    "tca_utc": "2026-08-10T15:07:51Z",
+    "min_distance_km": 49.0328,
+    "relative_velocity_kms": 8.466,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 51970,
+    "candidate_name": "STARLINK-3677",
+    "tca_utc": "2026-08-11T00:06:51Z",
+    "min_distance_km": 49.3106,
+    "relative_velocity_kms": 11.6032,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 56382,
+    "candidate_name": "STARLINK-6160",
+    "tca_utc": "2026-08-10T16:17:51Z",
+    "min_distance_km": 49.3637,
+    "relative_velocity_kms": 10.5362,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 60461,
+    "candidate_name": "YAOGAN-43 O1D",
+    "tca_utc": "2026-08-10T09:16:51Z",
+    "min_distance_km": 49.3901,
+    "relative_velocity_kms": 3.0938,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 62478,
+    "candidate_name": "STARLINK-32707",
+    "tca_utc": "2026-08-10T16:41:51Z",
+    "min_distance_km": 49.4639,
+    "relative_velocity_kms": 4.3097,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 57380,
+    "candidate_name": "STARLINK-6366",
+    "tca_utc": "2026-08-10T15:32:51Z",
+    "min_distance_km": 49.5023,
+    "relative_velocity_kms": 9.9164,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 60481,
+    "candidate_name": "FLOCK 4BE 7",
+    "tca_utc": "2026-08-10T13:29:51Z",
+    "min_distance_km": 49.6866,
+    "relative_velocity_kms": 13.2033,
+    "risk_level": "LOW"
+  },
+  {
+    "input_norad": 62301,
+    "input_name": "STARLINK-32648",
+    "candidate_norad": 66870,
+    "candidate_name": "STARLINK-36114",
+    "tca_utc": "2026-08-10T21:29:51Z",
+    "min_distance_km": 49.9117,
+    "relative_velocity_kms": 1.6483,
+    "risk_level": "LOW"
+  }
+]
