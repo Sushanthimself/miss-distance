@@ -2,27 +2,59 @@
 # Satellite Collision Risk Analyzer — Configuration
 # ============================================================
 
+catalog:
+  # TLE catalog screened against (2LE/3LE, Space-Track or CelesTrak format).
+  path: "data/raw/3le.txt"
+
+  # Optional background refresh. Off by default because it replaces the file
+  # above. CelesTrak asks clients not to download a group more than every 2 h.
+  auto_refresh: false
+  refresh_hours: 2.0
+  refresh_url: "https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=tle"
+
 screening:
-  # Broad-phase: altitude margin added to input satellite's
-  # perigee/apogee envelope when checking for overlap (km).
+  # Broad phase: margin added to the input's perigee/apogee envelope (km).
   altitude_margin_km: 50.0
 
-  # Narrow-phase: maximum miss distance to retain a candidate
-  # as a potential conjunction event (km).
+  # Narrow phase: report approaches closer than this (km).
   miss_distance_threshold_km: 50.0
 
-propagation:
-  # How far into the future to propagate from "now" (hours).
-  forecast_hours: 24.0
+  # Curvature guard used when deciding whether a coarse grid interval could
+  # hide a close approach (m/s^2). Larger = safer but slower.
+  relative_accel_guard_ms2: 20.0
 
-  # Time step between propagation samples (seconds).
+propagation:
+  # Window length (hours) and coarse grid step (seconds). Close approaches
+  # are refined to millisecond TCA, so the step only affects speed.
+  forecast_hours: 24.0
   time_step_seconds: 60.0
 
+  # Where the window starts: auto | now | catalog_epoch
+  # auto = now, unless the catalog is older than stale_catalog_days, then the
+  # catalog's median TLE epoch (propagating months-old TLEs is meaningless).
+  start: auto
+  stale_catalog_days: 3.0
+
+# Five-level composite classification (see src/risk.py).
+# An event takes the most severe level whose Pc OR miss rule it meets.
 risk_levels:
-  # Miss-distance boundaries for risk classification (km).
-  high_km: 10.0
-  medium_km: 25.0
-  low_km: 50.0
+  critical: {pc: 1.0e-4, miss_km: 1.0}
+  high:     {pc: 1.0e-5, miss_km: 5.0}
+  medium:   {pc: 1.0e-7, miss_km: 15.0}
+  low:      {miss_km: 30.0}
+  # anything else under the screening threshold is NEGLIGIBLE
+  modifiers:
+    promote_radial_km: 0.5      # +1 level if |radial| below this ...
+    promote_within_hours: 12.0  # ... and TCA sooner than this
+    stale_tle_days: 7.0         # -1 level (not below LOW) if TLE older than this at TCA
+    confidence_high_days: 2.0   # TLE age below this = HIGH confidence
+
+# Assumed position uncertainty for the estimated Pc. TLEs have no covariance,
+# so these are rough public figures for SGP4 error that grow with TLE age.
+covariance:
+  hard_body_radius_m: 20.0      # combined radius of both objects
+  sigma0_km:         {radial: 0.1,  intrack: 0.5, crosstrack: 0.2}
+  growth_km_per_day: {radial: 0.05, intrack: 1.0, crosstrack: 0.1}
 
 output:
   default_json_path: "data/processed/at_risk_satellites.json"

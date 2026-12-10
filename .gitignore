@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# OS / editor
+.DS_Store
+
+# Local tooling
+.claude/
+
+# Generated reports
+data/processed/*.tmp
+data/raw/*.tmp

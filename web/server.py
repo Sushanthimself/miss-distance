@@ -3,29 +3,50 @@ web/server.py
 Flask backend serving satellite data and collision risk analysis.
 
 Run:
-    python web/server.py
-    -> http://localhost:5000
+    python web/server.py           -> http://localhost:5000
+    gunicorn -w 1 --threads 8 -b 0.0.0.0:5000 web.server:app
+
+Analyses run as background jobs:
+    POST /api/analyze/<norad>    -> {"job_id": ...}   (?sync=1 waits and returns the result)
+    GET  /api/jobs/<job_id>      -> status, stage, progress, result
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+import logging
 import os
+import re
+import statistics
 import sys
+import threading
 import time
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 
-# Ensure the project root is on sys.path
 _ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-from flask import Flask, jsonify, render_template, request
+import numpy as np
+from flask import Flask, Response, jsonify, render_template, request
+from sgp4.api import SatrecArray
 
-from src.ingest import SatRecord, parse_tle_catalog
-from src.propagate import create_satellite_object, propagate_satellite, build_time_array
-from src.screening import apogee_perigee_filter, vector_conjunction_screen
-from src.risk import classify_risk
-from src.utils import get_timescale, load_settings
+from src.ingest import SatRecord, download_tle_catalog, parse_tle_catalog, parse_tle_string
+from src.pipeline import effective_params, run_analysis
+from src.propagate import (
+    ecef_to_geodetic,
+    jd_to_datetime,
+    satrec_from_lines,
+    teme_to_ecef,
+    unix_to_jd,
+)
+from src.screening import encounter_track, orbit_track, resolve_start_time
+from src.utils import load_settings
+
+log = logging.getLogger("ssa.server")
 
 # ---------------------------------------------------------------------------
 # App setup
@@ -37,95 +58,327 @@ app = Flask(
     template_folder=os.path.join(_WEB_DIR, "templates"),
     static_folder=os.path.join(_WEB_DIR, "static"),
 )
+app.config["MAX_CONTENT_LENGTH"] = 256 * 1024          # TLE uploads are tiny
+
+# Comma-separated list of allowed cross-origin callers; empty = same origin only.
+_ALLOWED_ORIGINS = {o.strip() for o in os.environ.get("SSA_ALLOWED_ORIGINS", "").split(",") if o.strip()}
 
 # ---------------------------------------------------------------------------
-# Global state (loaded once at startup)
+# Global state
 # ---------------------------------------------------------------------------
 CATALOG: list[SatRecord] = []
 CATALOG_INDEX: dict[int, SatRecord] = {}   # norad_id -> SatRecord
 CUSTOM_SATS: dict[int, SatRecord] = {}     # norad_id -> SatRecord for user-input TLEs
 CONFIG: dict = {}
+CATALOG_META: dict = {}
+_STATE_LOCK = threading.RLock()
+
+_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="analysis")
+JOBS: dict[str, dict] = {}
+_RESULT_CACHE: dict[str, tuple[float, dict]] = {}
+_CACHE_TTL_S = 600
+_MAX_JOBS = 200
+
+
+def _catalog_path() -> str:
+    rel = CONFIG.get("catalog", {}).get("path", "data/raw/3le.txt")
+    return rel if os.path.isabs(rel) else os.path.join(_ROOT, rel)
+
+
+def _satellite_payload(sat: SatRecord) -> dict:
+    """Return JSON-safe satellite metadata for the UI."""
+    epoch = jd_to_datetime(sat.epoch_jd)
+    return {
+        "norad_id": sat.norad_id,
+        "name": sat.name,
+        "object_type": sat.object_type,
+        "perigee_km": round(sat.perigee_km, 2),
+        "apogee_km": round(sat.apogee_km, 2),
+        "inclination_deg": round(sat.inclination_deg, 4),
+        "eccentricity": round(sat.eccentricity, 7),
+        "mean_motion_revday": round(sat.mean_motion_revday, 8),
+        "semi_major_axis_km": round(sat.semi_major_axis_km, 2),
+        "period_minutes": round(1440.0 / sat.mean_motion_revday, 2) if sat.mean_motion_revday else None,
+        "epoch_year": sat.epoch_year,
+        "epoch_day": round(sat.epoch_day, 8),
+        "epoch_utc": epoch.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "tle_age_days": round((datetime.now(timezone.utc) - epoch).total_seconds() / 86400.0, 1),
+        "is_custom": sat.norad_id in CUSTOM_SATS,
+        **_extra_elements(sat),
+    }
+
+
+def _intl_designator(line1: str) -> str:
+    raw = line1[9:17].strip()
+    if len(raw) < 5 or not raw[:2].isdigit():
+        return ""
+    yy = int(raw[:2])
+    year = 2000 + yy if yy < 57 else 1900 + yy
+    return f"{year}-{raw[2:]}"
+
+
+def _extra_elements(sat: SatRecord) -> dict:
+    def num(text: str):
+        try:
+            return float(text)
+        except ValueError:
+            return None
+    try:
+        bstar = satrec_from_lines(sat.line1, sat.line2).bstar
+    except Exception:
+        bstar = None
+    rev = sat.line2[63:68].strip()
+    return {
+        "intl_designator": _intl_designator(sat.line1),
+        "raan_deg": num(sat.line2[17:25]),
+        "arg_perigee_deg": num(sat.line2[34:42]),
+        "mean_anomaly_deg": num(sat.line2[43:51]),
+        "bstar": bstar,
+        "rev_number": int(rev) if rev.isdigit() else None,
+        "source_file": CATALOG_META.get("path", "") if sat.norad_id not in CUSTOM_SATS else "imported TLE",
+    }
+
+
+def _find_sat(norad_id: int):
+    return CUSTOM_SATS.get(norad_id) or CATALOG_INDEX.get(norad_id)
 
 
 def _load_catalog():
-    global CATALOG, CATALOG_INDEX, CONFIG
-    cfg_path = os.path.join(_ROOT, "config", "settings.yaml")
-    CONFIG = load_settings(cfg_path)
-
-    tle_path = os.path.join(_ROOT, "data", "raw", "3le.txt")
-    if not os.path.exists(tle_path):
-        print(f"WARNING: catalog not found at {tle_path}")
+    global CATALOG, CATALOG_INDEX, CONFIG, CATALOG_META
+    CONFIG = load_settings(os.path.join(_ROOT, "config", "settings.yaml"))
+    path = _catalog_path()
+    if not os.path.exists(path):
+        log.warning("Catalog not found at %s", path)
         return
 
-    print(f"Loading catalog from {tle_path} ...")
     t0 = time.perf_counter()
-    CATALOG = parse_tle_catalog(tle_path)
-    CATALOG_INDEX = {s.norad_id: s for s in CATALOG}
-    elapsed = time.perf_counter() - t0
-    print(f"Loaded {len(CATALOG)} satellites in {elapsed:.2f}s")
+    catalog = parse_tle_catalog(path)
+    with open(path, "rb") as f:
+        digest = hashlib.sha1(f.read()).hexdigest()[:12]
+    epochs = sorted(s.epoch_jd for s in catalog)
+    with _STATE_LOCK:
+        CATALOG = catalog
+        CATALOG_INDEX = {s.norad_id: s for s in catalog}
+        _RESULT_CACHE.clear()
+        CATALOG_META = {
+            "path": os.path.relpath(path, _ROOT),
+            "checksum": digest,
+            "loaded_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "file_modified": datetime.fromtimestamp(os.path.getmtime(path), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "median_epoch_jd": statistics.median(epochs) if epochs else None,
+            "newest_epoch_jd": epochs[-1] if epochs else None,
+            "oldest_epoch_jd": epochs[0] if epochs else None,
+        }
+    log.info("Loaded %d objects from %s in %.2fs", len(catalog), path, time.perf_counter() - t0)
+
+
+def _refresh_loop():
+    cfg = CONFIG.get("catalog", {})
+    hours = max(float(cfg.get("refresh_hours", 2.0)), 2.0)    # CelesTrak etiquette
+    while True:
+        try:
+            download_tle_catalog(_catalog_path(), cfg.get("refresh_url", ""))
+            _load_catalog()
+        except Exception as exc:                 # keep the old catalog on failure
+            log.warning("Catalog refresh failed, keeping existing data: %s", exc)
+        time.sleep(hours * 3600)
+
+
+_refresh_started = False
+
+
+def _ensure_loaded():
+    global _refresh_started
+    with _STATE_LOCK:
+        if not CATALOG:
+            _load_catalog()
+        if CONFIG.get("catalog", {}).get("auto_refresh") and not _refresh_started:
+            _refresh_started = True
+            threading.Thread(target=_refresh_loop, daemon=True, name="catalog-refresh").start()
+
+
+# ---------------------------------------------------------------------------
+# Jobs
+# ---------------------------------------------------------------------------
+def _cache_key(sat: SatRecord, params: dict) -> str:
+    raw = json.dumps([sat.line1, sat.line2, CATALOG_META.get("checksum"), params,
+                      CONFIG.get("risk_levels"), CONFIG.get("covariance")], sort_keys=True, default=str)
+    return hashlib.sha1(raw.encode()).hexdigest()
+
+
+def _run_job(job_id: str, sat: SatRecord, overrides: dict, key: str):
+    job = JOBS[job_id]
+
+    def progress(stage: str, frac: float):
+        job["stage"] = stage
+        weights = {"broad_phase": (0, 5), "narrow_phase": (5, 95), "classification": (95, 100)}
+        lo, hi = weights.get(stage, (0, 100))
+        job["progress"] = round(lo + (hi - lo) * frac, 1)
+
+    job["status"] = "running"
+    try:
+        result = run_analysis(sat, CATALOG, CONFIG, overrides, progress,
+                              catalog_label=CATALOG_META.get("path", ""))
+        _RESULT_CACHE[key] = (time.time(), result)
+        job.update(status="done", stage="done", progress=100.0, result=result)
+    except Exception as exc:
+        log.exception("Analysis failed for %s", sat.norad_id)
+        job.update(status="error", error=str(exc))
+    job["finished_at"] = time.time()
+
+
+def _start_job(sat: SatRecord, overrides: dict) -> dict:
+    params = effective_params(CONFIG, overrides)        # raises ValueError
+    key = _cache_key(sat, params)
+    job_id = uuid.uuid4().hex[:12]
+    job = {"job_id": job_id, "norad_id": sat.norad_id, "name": sat.name,
+           "status": "queued", "stage": "queued", "progress": 0.0,
+           "created_at": time.time(), "cached": False}
+
+    hit = _RESULT_CACHE.get(key)
+    if hit and time.time() - hit[0] < _CACHE_TTL_S:
+        job.update(status="done", stage="done", progress=100.0, result=hit[1], cached=True)
+        JOBS[job_id] = job
+        return job
+
+    # Drop the oldest finished jobs
+    if len(JOBS) >= _MAX_JOBS:
+        for old in sorted(JOBS, key=lambda j: JOBS[j]["created_at"])[: len(JOBS) - _MAX_JOBS + 1]:
+            if JOBS[old]["status"] in ("done", "error"):
+                JOBS.pop(old, None)
+    JOBS[job_id] = job
+    job["future"] = _EXECUTOR.submit(_run_job, job_id, sat, overrides, key)
+    return job
+
+
+def _job_payload(job: dict) -> dict:
+    return {k: v for k, v in job.items() if k != "future"}
+
+
+def _analysis_response(sat: SatRecord, overrides: dict, extra: dict | None = None):
+    try:
+        job = _start_job(sat, overrides)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    if request.args.get("sync") == "1" and "future" in job:
+        job["future"].result()
+    payload = _job_payload(job)
+    if extra:
+        payload.update(extra)
+    status = 200 if payload["status"] in ("done", "error") else 202
+    return jsonify(payload), status
+
+
+def _read_overrides() -> dict:
+    body = request.get_json(silent=True) if request.is_json else None
+    if isinstance(body, dict):
+        return body.get("settings") or {}
+    return {}
+
+
+def _read_tle_text() -> str:
+    if request.files and "file" in request.files:
+        return request.files["file"].read().decode("utf-8", errors="ignore")
+    if request.is_json:
+        body = request.get_json(silent=True) or {}
+        return body.get("tle_text", "") if isinstance(body, dict) else ""
+    return request.form.get("tle_text", "")
+
+
+# ---------------------------------------------------------------------------
+# Hooks
+# ---------------------------------------------------------------------------
+@app.before_request
+def _ensure_catalog_loaded():
+    _ensure_loaded()
+
+
+@app.after_request
+def _add_headers(response):
+    response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    origin = request.headers.get("Origin")
+    if origin and origin in _ALLOWED_ORIGINS:
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Vary"] = "Origin"
+        response.headers["Access-Control-Allow-Headers"] = "Content-Type"
+        response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+    return response
+
+
+@app.errorhandler(413)
+def _too_large(_e):
+    return jsonify({"error": "Upload too large (max 256 KB)"}), 413
 
 
 # ---------------------------------------------------------------------------
 # Routes
 # ---------------------------------------------------------------------------
-@app.before_request
-def _ensure_catalog_loaded():
-    if not CATALOG:
-        _load_catalog()
-
-
-@app.after_request
-def _add_no_cache_headers(response):
-    response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
-    response.headers["Pragma"] = "no-cache"
-    response.headers["Expires"] = "0"
-    return response
-
-
 @app.route("/")
 def index():
     return render_template("index.html")
 
 
+@app.route("/api/config")
+def api_config():
+    """Defaults and limits for the settings drawer, plus risk thresholds for the legend."""
+    from src.pipeline import LIMITS
+    return jsonify({
+        "defaults": effective_params(CONFIG),
+        "limits": LIMITS,
+        "risk_levels": CONFIG.get("risk_levels", {}),
+        "covariance": CONFIG.get("covariance", {}),
+    })
+
+
+@app.route("/api/catalog/status")
+def api_catalog_status():
+    meta = dict(CATALOG_META)
+    now = datetime.now(timezone.utc)
+    for key in ("median_epoch_jd", "newest_epoch_jd", "oldest_epoch_jd"):
+        jd = meta.pop(key, None)
+        if jd is not None:
+            name = key.replace("_jd", "")
+            meta[name + "_utc"] = jd_to_datetime(jd).strftime("%Y-%m-%dT%H:%M:%SZ")
+            if name == "median_epoch":
+                meta["median_age_days"] = round((now - jd_to_datetime(jd)).total_seconds() / 86400.0, 1)
+    start, note = resolve_start_time(effective_params(CONFIG)["start"], CATALOG,
+                                     CONFIG.get("propagation", {}).get("stale_catalog_days", 3.0))
+    counts: dict[str, int] = {}
+    for s in CATALOG:
+        counts[s.object_type] = counts.get(s.object_type, 0) + 1
+    meta.update({
+        "object_count": len(CATALOG),
+        "custom_count": len(CUSTOM_SATS),
+        "object_types": counts,
+        "forecast_start_utc": start.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "forecast_start_unix": start.timestamp(),
+        "forecast_hours": effective_params(CONFIG)["forecast_hours"],
+        "stale": bool(note),
+        "forecast_start_note": note,
+        "auto_refresh": bool(CONFIG.get("catalog", {}).get("auto_refresh")),
+    })
+    return jsonify(meta)
+
+
 @app.route("/api/custom_tle", methods=["POST"])
 def api_custom_tle():
     """Parse a custom TLE string or uploaded file and store it for analysis."""
-    tle_text = ""
-    if request.files and "file" in request.files:
-        file = request.files["file"]
-        tle_text = file.read().decode("utf-8", errors="ignore")
-    elif request.is_json and request.json:
-        tle_text = request.json.get("tle_text", "")
-    else:
-        tle_text = request.form.get("tle_text", "")
-
+    tle_text = _read_tle_text()
     if not tle_text.strip():
         return jsonify({"error": "No TLE content provided"}), 400
-
     try:
-        from src.ingest import parse_tle_string
         records = parse_tle_string(tle_text)
-        if not records:
-            return jsonify({"error": "Could not parse valid TLE lines"}), 400
-
-        sat = records[0]
-        CUSTOM_SATS[sat.norad_id] = sat
-
-        return jsonify({
-            "success": True,
-            "norad_id": sat.norad_id,
-            "name": sat.name,
-            "perigee_km": round(sat.perigee_km, 2),
-            "apogee_km": round(sat.apogee_km, 2),
-            "inclination_deg": round(sat.inclination_deg, 4),
-            "eccentricity": round(sat.eccentricity, 7),
-            "mean_motion_revday": round(sat.mean_motion_revday, 8),
-            "semi_major_axis_km": round(sat.semi_major_axis_km, 2),
-            "epoch_year": sat.epoch_year,
-            "epoch_day": round(sat.epoch_day, 8),
-        })
     except Exception as e:
-        return jsonify({"error": f"Failed to parse TLE: {str(e)}"}), 400
+        return jsonify({"error": f"Failed to parse TLE: {e}"}), 400
+    if not records:
+        return jsonify({"error": "Could not parse valid TLE lines"}), 400
+
+    sat = records[0]
+    CUSTOM_SATS[sat.norad_id] = sat
+    response = {"success": True, **_satellite_payload(sat)}
+    if len(records) > 1:
+        response["warning"] = f"Parsed {len(records)} TLE entries; using the first ({sat.name})."
+    return jsonify(response)
 
 
 @app.route("/api/catalog")
@@ -134,15 +387,22 @@ def api_catalog():
     import re
     query_raw = request.args.get("q", "").strip()
     query_str = query_raw.upper()
-    limit = int(request.args.get("limit", 200))
+    limit = max(1, min(int(request.args.get("limit", 200) or 200), 2000))
+
+    type_filter = request.args.get("type", "").strip().upper()
 
     if not query_str:
-        matched = list(CATALOG)
+        custom_ids = set(CUSTOM_SATS.keys())
+        matched = list(CUSTOM_SATS.values()) + sorted(
+            (s for s in CATALOG if s.norad_id not in custom_ids), key=lambda s: s.name)
     else:
         # Split search into alphanumeric terms (e.g. "STARLINK 32648" -> ["STARLINK", "32648"])
         terms = [t for t in re.split(r'[^A-Z0-9]+', query_str) if t]
         matched = []
-        all_sats = list(CUSTOM_SATS.values()) + CATALOG
+        custom_ids = set(CUSTOM_SATS.keys())
+        all_sats = list(CUSTOM_SATS.values()) + [
+            s for s in CATALOG if s.norad_id not in custom_ids
+        ]
         for s in all_sats:
             s_name_upper = s.name.upper()
             s_id_str = str(s.norad_id)
@@ -182,6 +442,9 @@ def api_catalog():
 
         matched.sort(key=_match_score)
 
+    if type_filter and type_filter != "ALL":
+        matched = [s for s in matched if s.object_type == type_filter]
+
     total_matches = len(matched)
     slice_sats = matched[:limit]
 
@@ -193,6 +456,8 @@ def api_catalog():
             "perigee_km": round(s.perigee_km, 2),
             "apogee_km": round(s.apogee_km, 2),
             "inclination_deg": round(s.inclination_deg, 4),
+            "object_type": s.object_type,
+            "is_custom": s.norad_id in CUSTOM_SATS,
         })
 
     return jsonify({
@@ -206,83 +471,194 @@ def api_catalog():
 @app.route("/api/satellite/<int:norad_id>")
 def api_satellite(norad_id):
     """Return full metadata for a single satellite (catalog or custom)."""
-    sat = CUSTOM_SATS.get(norad_id) or CATALOG_INDEX.get(norad_id)
+    sat = _find_sat(norad_id)
     if not sat:
         return jsonify({"error": "Satellite not found"}), 404
+    return jsonify(_satellite_payload(sat))
 
+
+@app.route("/api/satellite/<int:norad_id>/track")
+def api_satellite_track(norad_id):
+    """Orbit ring and Earth-relative path (Earth-fixed km) around ?t=<unix s>."""
+    sat = _find_sat(norad_id)
+    if not sat:
+        return jsonify({"error": "Satellite not found"}), 404
+    try:
+        at = _time_arg()
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify({"norad_id": norad_id, **orbit_track(sat, at)})
+
+
+def _forecast_start() -> datetime:
+    start, _ = resolve_start_time(effective_params(CONFIG)["start"], CATALOG,
+                                  CONFIG.get("propagation", {}).get("stale_catalog_days", 3.0))
+    return start
+
+
+def _time_arg() -> datetime:
+    """?t=<unix seconds>; defaults to the forecast start."""
+    raw = request.args.get("t", "")
+    if not raw:
+        return _forecast_start()
+    t = float(raw)
+    if not 0 < t < 4.1e9:
+        raise ValueError("t must be unix seconds")
+    return datetime.fromtimestamp(t, timezone.utc)
+
+
+@app.route("/api/satellite/<int:norad_id>/state")
+def api_satellite_state(norad_id):
+    """Position, altitude and speed at ?t=<unix s> (Earth-fixed + geodetic)."""
+    sat = _find_sat(norad_id)
+    if not sat:
+        return jsonify({"error": "Satellite not found"}), 404
+    try:
+        at = _time_arg()
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    jd, fr = unix_to_jd(at.timestamp())
+    err, r, v = satrec_from_lines(sat.line1, sat.line2).sgp4(jd, fr)
+    if err:
+        return jsonify({"error": f"SGP4 cannot propagate this object at that time (code {err})"}), 422
+    r_e, v_e = teme_to_ecef(np.array(r), np.array(v), jd, fr)
+    lat, lon, alt = ecef_to_geodetic(r_e)
     return jsonify({
-        "norad_id": sat.norad_id,
-        "name": sat.name,
-        "perigee_km": round(sat.perigee_km, 2),
-        "apogee_km": round(sat.apogee_km, 2),
-        "inclination_deg": round(sat.inclination_deg, 4),
-        "eccentricity": round(sat.eccentricity, 7),
-        "mean_motion_revday": round(sat.mean_motion_revday, 8),
-        "semi_major_axis_km": round(sat.semi_major_axis_km, 2),
-        "epoch_year": sat.epoch_year,
-        "epoch_day": round(sat.epoch_day, 8),
+        "norad_id": norad_id,
+        "t_unix": at.timestamp(),
+        "ecef_km": np.round(r_e, 3).tolist(),
+        "lat_deg": round(lat, 4), "lon_deg": round(lon, 4), "alt_km": round(alt, 2),
+        "speed_kms": round(float(np.linalg.norm(v)), 4),          # inertial
+        "ground_speed_kms": round(float(np.linalg.norm(v_e)), 4),
+        "elements_age_days": round((at.timestamp() / 86400.0 + 2440587.5 - sat.epoch_jd), 2),
     })
+
+
+# ---------------------------------------------------------------------------
+# Whole-catalog positions for the globe
+# ---------------------------------------------------------------------------
+_TYPE_CODES = {"PAYLOAD": "P", "DEBRIS": "D", "ROCKET_BODY": "R", "UNKNOWN": "U"}
+_POS_STATE: dict = {"version": None, "array": None}
+_POS_LOCK = threading.Lock()
+
+
+def _catalog_satrec_array():
+    with _POS_LOCK:
+        version = CATALOG_META.get("checksum")
+        if _POS_STATE["version"] != version or _POS_STATE["array"] is None:
+            recs = [satrec_from_lines(s.line1, s.line2) for s in CATALOG]
+            _POS_STATE.update(version=version, array=SatrecArray(recs) if recs else None)
+        return _POS_STATE["array"], version
+
+
+@app.route("/api/catalog/index")
+def api_catalog_index():
+    """NORAD ids and type codes in the same order as /api/positions.bin."""
+    return jsonify({
+        "version": CATALOG_META.get("checksum"),
+        "count": len(CATALOG),
+        "norad_ids": [s.norad_id for s in CATALOG],
+        "types": "".join(_TYPE_CODES.get(s.object_type, "U") for s in CATALOG),
+    })
+
+
+@app.route("/api/positions.bin")
+def api_positions():
+    """Earth-fixed position and velocity of every catalog object at ?t=<unix s>.
+
+    Body: little-endian float32, 6 per object [x, y, z (km), vx, vy, vz (km/s)],
+    NaN where SGP4 fails. Header X-Catalog-Version matches /api/catalog/index.
+    """
+    try:
+        at = _time_arg()
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    arr, version = _catalog_satrec_array()
+    if arr is None:
+        return jsonify({"error": "Catalog not loaded"}), 503
+    jd, fr = unix_to_jd(at.timestamp())
+    err, r, v = arr.sgp4(np.array([jd]), np.array([fr]))
+    r, v = r[:, 0, :], v[:, 0, :]
+    r_e, v_e = teme_to_ecef(r, v, jd, fr)
+    bad = (err[:, 0] != 0) | ~np.isfinite(r_e).all(axis=1) | (np.linalg.norm(r_e, axis=1) > 5e5)
+    out = np.concatenate([r_e, v_e], axis=1).astype("<f4")
+    out[bad] = np.nan
+    return Response(out.tobytes(), mimetype="application/octet-stream", headers={
+        "X-Catalog-Version": str(version),
+        "X-Count": str(len(out)),
+        "X-Valid": str(int((~bad).sum())),
+        "X-Time-Unix": str(at.timestamp()),
+    })
+
+
+@app.route("/api/catalog/reload", methods=["POST"])
+def api_catalog_reload():
+    """Re-read the catalog file from disk (e.g. after replacing it)."""
+    _load_catalog()
+    return api_catalog_status()
+
+
+@app.route("/api/encounter/<int:input_id>/<int:cand_id>")
+def api_encounter(input_id, cand_id):
+    """Both objects' TEME tracks and separation around a TCA (?tca=ISO)."""
+    a, b = _find_sat(input_id), _find_sat(cand_id)
+    if not a or not b:
+        return jsonify({"error": "Satellite not found"}), 404
+    tca_raw = request.args.get("tca", "")
+    try:
+        tca = datetime.fromisoformat(tca_raw.replace("Z", "+00:00"))
+        if tca.tzinfo is None:
+            tca = tca.replace(tzinfo=timezone.utc)
+        span = max(1.0, min(float(request.args.get("span_min", 30)), 120.0))
+        step = max(1.0, min(float(request.args.get("step_s", 10)), 120.0))
+    except ValueError:
+        return jsonify({"error": "tca must be an ISO-8601 time"}), 400
+    return jsonify({"input_norad": input_id, "candidate_norad": cand_id, "tca_utc": tca_raw,
+                    **encounter_track(a, b, tca, span, step)})
 
 
 @app.route("/api/analyze/<int:norad_id>", methods=["POST"])
 def api_analyze(norad_id):
-    """Run the full collision risk pipeline for a satellite (catalog or custom)."""
-    sat = CUSTOM_SATS.get(norad_id) or CATALOG_INDEX.get(norad_id)
+    """Start the collision risk pipeline for a satellite (catalog or custom)."""
+    sat = _find_sat(norad_id)
     if not sat:
         return jsonify({"error": "Satellite not found"}), 404
+    return _analysis_response(sat, _read_overrides())
 
-    scr = CONFIG.get("screening", {})
-    prop = CONFIG.get("propagation", {})
-    margin_km = scr.get("altitude_margin_km", 50.0)
-    threshold_km = scr.get("miss_distance_threshold_km", 50.0)
-    hours = prop.get("forecast_hours", 24.0)
-    step_sec = prop.get("time_step_seconds", 60.0)
 
-    t_start = time.perf_counter()
+@app.route("/api/analyze_tle", methods=["POST"])
+def api_analyze_tle():
+    """Parse pasted TLE text and start an analysis for it."""
+    tle_text = _read_tle_text()
+    if not tle_text.strip():
+        return jsonify({"error": "No TLE content provided"}), 400
+    try:
+        records = parse_tle_string(tle_text)
+    except Exception as e:
+        return jsonify({"error": f"Failed to parse TLE: {e}"}), 400
+    if not records:
+        return jsonify({"error": "Could not parse valid TLE lines"}), 400
 
-    # Stage 1: Broad-phase
-    candidates = apogee_perigee_filter(sat, CATALOG, margin_km)
-    broad_count = len(candidates)
-    eliminated = len(CATALOG) - broad_count - 1  # -1 for self-exclusion
+    sat = records[0]
+    CUSTOM_SATS[sat.norad_id] = sat
+    extra = {"satellite": _satellite_payload(sat)}
+    if len(records) > 1:
+        extra["warning"] = f"Parsed {len(records)} TLE entries; using the first ({sat.name})."
+    return _analysis_response(sat, _read_overrides(), extra)
 
-    # Stage 2: Narrow-phase
-    ts = get_timescale()
-    events = vector_conjunction_screen(
-        sat, candidates, ts,
-        forecast_hours=hours,
-        step_seconds=step_sec,
-        threshold_km=threshold_km,
-    )
 
-    # Stage 3: Risk classification
-    classified = classify_risk(events, CONFIG)
-
-    elapsed = time.perf_counter() - t_start
-
-    high = sum(1 for r in classified if r["risk_level"] == "HIGH")
-    medium = sum(1 for r in classified if r["risk_level"] == "MEDIUM")
-    low = sum(1 for r in classified if r["risk_level"] == "LOW")
-
-    return jsonify({
-        "input_norad": sat.norad_id,
-        "input_name": sat.name,
-        "catalog_size": len(CATALOG),
-        "broad_phase_candidates": broad_count,
-        "eliminated_pct": round(eliminated / max(len(CATALOG), 1) * 100, 1),
-        "total_events": len(classified),
-        "high": high,
-        "medium": medium,
-        "low": low,
-        "elapsed_seconds": round(elapsed, 2),
-        "forecast_hours": hours,
-        "threshold_km": threshold_km,
-        "events": classified,
-    })
+@app.route("/api/jobs/<job_id>")
+def api_job(job_id):
+    job = JOBS.get(job_id)
+    if not job:
+        return jsonify({"error": "Job not found"}), 404
+    return jsonify(_job_payload(job))
 
 
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 if __name__ == "__main__":
-    _load_catalog()
-    app.run(host="0.0.0.0", port=5000, debug=False)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    _ensure_loaded()
+    app.run(host=os.environ.get("SSA_HOST", "127.0.0.1"), port=int(os.environ.get("PORT", 5000)), debug=False)

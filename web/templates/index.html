@@ -4,2175 +4,389 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Orbit Sentinel — Satellite Collision Risk Analyzer</title>
+  <title>Kessler Lookout — Satellite Collision Risk Analyzer</title>
   <meta name="description"
-    content="Real-time satellite collision risk analysis dashboard with interactive search, telemetry readouts, visual 2D orbit renderer, and conjunction threat assessment." />
+    content="Live globe of the TLE catalog with SGP4 conjunction screening, five-level composite risk and estimated Pc." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
     rel="stylesheet" />
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-  <style>
-    /* ================================================================
-       DESIGN SYSTEM & VARIABLES
-       ================================================================ */
-    :root {
-      --bg-primary: #060a14;
-      --bg-secondary: #0c1225;
-      --bg-panel: rgba(10, 18, 40, 0.85);
-      --bg-panel-hover: rgba(14, 24, 52, 0.95);
-      --border-color: rgba(0, 229, 255, 0.15);
-      --border-glow: rgba(0, 229, 255, 0.35);
-      --accent: #00e5ff;
-      --accent-dim: #007a8a;
-      --accent-glow: rgba(0, 229, 255, 0.25);
-      --text-primary: #e0e6f0;
-      --text-secondary: #7a8ba8;
-      --text-muted: #4a5568;
-      --risk-high: #ff3d57;
-      --risk-high-bg: rgba(255, 61, 87, 0.12);
-      --risk-medium: #ffb020;
-      --risk-medium-bg: rgba(255, 176, 32, 0.12);
-      --risk-low: #00e5ff;
-      --risk-low-bg: rgba(0, 229, 255, 0.08);
-      --font-ui: 'Inter', system-ui, sans-serif;
-      --font-mono: 'JetBrains Mono', 'Consolas', monospace;
-      --radius: 10px;
-      --radius-sm: 6px;
-      --transition: 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-    }
-
-    *,
-    *::before,
-    *::after {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
-
-    body {
-      font-family: var(--font-ui);
-      background: var(--bg-primary);
-      color: var(--text-primary);
-      min-height: 100vh;
-      overflow-x: hidden;
-      -webkit-font-smoothing: antialiased;
-    }
-
-    /* Animated background grid */
-    body::before {
-      content: '';
-      position: fixed;
-      inset: 0;
-      background:
-        radial-gradient(ellipse at 20% 50%, rgba(0, 229, 255, 0.03) 0%, transparent 50%),
-        radial-gradient(ellipse at 80% 20%, rgba(100, 60, 255, 0.03) 0%, transparent 50%),
-        linear-gradient(180deg, var(--bg-primary) 0%, #080d1c 100%);
-      z-index: -2;
-    }
-
-    body::after {
-      content: '';
-      position: fixed;
-      inset: 0;
-      background-image:
-        linear-gradient(rgba(0, 229, 255, 0.03) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(0, 229, 255, 0.03) 1px, transparent 1px);
-      background-size: 60px 60px;
-      z-index: -1;
-      animation: gridDrift 20s linear infinite;
-    }
-
-    @keyframes gridDrift {
-      to {
-        background-position: 60px 60px;
-      }
-    }
-
-    ::-webkit-scrollbar {
-      width: 5px;
-      height: 5px;
-    }
-
-    ::-webkit-scrollbar-track {
-      background: transparent;
-    }
-
-    ::-webkit-scrollbar-thumb {
-      background: var(--accent-dim);
-      border-radius: 3px;
-    }
-
-    ::-webkit-scrollbar-thumb:hover {
-      background: var(--accent);
-    }
-
-    /* ================================================================
-       HEADER
-       ================================================================ */
-    .header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 14px 28px;
-      border-bottom: 1px solid var(--border-color);
-      backdrop-filter: blur(20px);
-      background: var(--bg-panel);
-      position: sticky;
-      top: 0;
-      z-index: 100;
-    }
-
-    .header-left {
-      display: flex;
-      align-items: center;
-      gap: 14px;
-    }
-
-    .logo-icon {
-      width: 36px;
-      height: 36px;
-      border-radius: 50%;
-      background: linear-gradient(135deg, var(--accent), #6c3cff);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 18px;
-      box-shadow: 0 0 20px var(--accent-glow);
-      animation: logoPulse 3s ease-in-out infinite;
-    }
-
-    @keyframes logoPulse {
-
-      0%,
-      100% {
-        box-shadow: 0 0 20px var(--accent-glow);
-      }
-
-      50% {
-        box-shadow: 0 0 35px var(--accent-glow), 0 0 60px rgba(0, 229, 255, 0.1);
-      }
-    }
-
-    .logo-text {
-      font-family: var(--font-mono);
-      font-weight: 700;
-      font-size: 16px;
-      letter-spacing: 2px;
-      text-transform: uppercase;
-      color: var(--accent);
-    }
-
-    .logo-sub {
-      font-size: 10px;
-      color: var(--text-secondary);
-      letter-spacing: 1px;
-      text-transform: uppercase;
-      font-weight: 500;
-    }
-
-    .header-right {
-      display: flex;
-      align-items: center;
-      gap: 20px;
-    }
-
-    .status-badge {
-      display: flex;
-      align-items: center;
-      gap: 7px;
-      font-family: var(--font-mono);
-      font-size: 11px;
-      color: var(--text-secondary);
-      text-transform: uppercase;
-      letter-spacing: 1px;
-    }
-
-    .status-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: #22c55e;
-      box-shadow: 0 0 8px rgba(34, 197, 94, 0.5);
-      animation: dotBlink 2s ease-in-out infinite;
-    }
-
-    @keyframes dotBlink {
-
-      0%,
-      100% {
-        opacity: 1;
-      }
-
-      50% {
-        opacity: 0.4;
-      }
-    }
-
-    .tracking-count {
-      font-family: var(--font-mono);
-      font-size: 13px;
-      font-weight: 600;
-      color: var(--accent);
-    }
-
-    .tracking-label {
-      color: var(--text-secondary);
-      font-size: 11px;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-    }
-
-    .clock {
-      font-family: var(--font-mono);
-      font-size: 12px;
-      color: var(--text-secondary);
-    }
-
-    /* ================================================================
-       MAIN LAYOUT
-       ================================================================ */
-    .main-grid {
-      display: grid;
-      grid-template-columns: 380px 1fr;
-      gap: 0;
-      min-height: calc(100vh - 60px);
-    }
-
-    /* ================================================================
-       SIDEBAR — SEARCH & SELECT
-       ================================================================ */
-    .sidebar {
-      border-right: 1px solid var(--border-color);
-      background: var(--bg-panel);
-      backdrop-filter: blur(16px);
-      display: flex;
-      flex-direction: column;
-      max-height: calc(100vh - 60px);
-    }
-
-    .sidebar-header {
-      padding: 16px 20px;
-      border-bottom: 1px solid var(--border-color);
-    }
-
-    .sidebar-title {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 2px;
-      color: var(--accent);
-      margin-bottom: 12px;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .sidebar-title::before {
-      content: '';
-      width: 8px;
-      height: 8px;
-      border: 2px solid var(--accent);
-      border-radius: 2px;
-      display: inline-block;
-    }
-
-    .import-tle-btn {
-      width: 100%;
-      padding: 8px 12px;
-      margin-bottom: 10px;
-      background: rgba(0, 229, 255, 0.08);
-      border: 1px dashed var(--accent);
-      border-radius: var(--radius-sm);
-      color: var(--accent);
-      font-family: var(--font-mono);
-      font-size: 11px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all var(--transition);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      text-transform: uppercase;
-      letter-spacing: 1px;
-    }
-
-    .import-tle-btn:hover {
-      background: rgba(0, 229, 255, 0.18);
-      box-shadow: 0 0 15px var(--accent-glow);
-    }
-
-    .quick-chips {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      margin-bottom: 12px;
-    }
-
-    .chip-btn {
-      padding: 4px 10px;
-      background: rgba(0, 229, 255, 0.06);
-      border: 1px solid var(--border-color);
-      border-radius: 12px;
-      color: var(--text-secondary);
-      font-family: var(--font-mono);
-      font-size: 10px;
-      cursor: pointer;
-      transition: all var(--transition);
-    }
-
-    .chip-btn:hover {
-      background: rgba(0, 229, 255, 0.15);
-      color: var(--accent);
-      border-color: var(--accent);
-    }
-
-    .search-box {
-      position: relative;
-      display: flex;
-      align-items: center;
-    }
-
-    .search-input {
-      width: 100%;
-      padding: 10px 100px 10px 38px;
-      background: rgba(0, 0, 0, 0.35);
-      border: 1px solid var(--border-color);
-      border-radius: var(--radius-sm);
-      color: var(--text-primary);
-      font-family: var(--font-ui);
-      font-size: 12.5px;
-      outline: none;
-      transition: border-color var(--transition);
-    }
-
-    .search-input:focus {
-      border-color: var(--accent);
-      box-shadow: 0 0 0 3px var(--accent-glow);
-    }
-
-    .search-input::placeholder {
-      color: var(--text-muted);
-    }
-
-    .search-icon {
-      position: absolute;
-      left: 12px;
-      top: 50%;
-      transform: translateY(-50%);
-      color: var(--text-muted);
-      font-size: 14px;
-      pointer-events: none;
-    }
-
-    .search-submit-btn {
-      position: absolute;
-      right: 4px;
-      top: 4px;
-      bottom: 4px;
-      padding: 0 10px;
-      background: rgba(0, 229, 255, 0.12);
-      border: 1px solid var(--border-color);
-      border-radius: var(--radius-sm);
-      color: var(--accent);
-      font-family: var(--font-mono);
-      font-size: 9.5px;
-      font-weight: 700;
-      cursor: pointer;
-      transition: all var(--transition);
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-    }
-
-    .search-submit-btn:hover {
-      background: var(--accent);
-      color: #000;
-      box-shadow: 0 0 10px var(--accent-glow);
-    }
-
-    .sat-list {
-      flex: 1;
-      overflow-y: auto;
-      padding: 8px;
-    }
-
-    .sat-item {
-      display: flex;
-      align-items: center;
-      padding: 10px 12px;
-      border-radius: var(--radius-sm);
-      cursor: pointer;
-      transition: all var(--transition);
-      gap: 12px;
-      border: 1px solid transparent;
-      margin-bottom: 2px;
-    }
-
-    .sat-item:hover {
-      background: rgba(0, 229, 255, 0.05);
-      border-color: var(--border-color);
-    }
-
-    .sat-item.active {
-      background: rgba(0, 229, 255, 0.08);
-      border-color: var(--accent);
-      box-shadow: 0 0 12px var(--accent-glow);
-    }
-
-    .sat-radio {
-      width: 16px;
-      height: 16px;
-      border: 2px solid var(--text-muted);
-      border-radius: 50%;
-      flex-shrink: 0;
-      position: relative;
-      transition: all var(--transition);
-    }
-
-    .sat-item.active .sat-radio {
-      border-color: var(--accent);
-    }
-
-    .sat-item.active .sat-radio::after {
-      content: '';
-      position: absolute;
-      top: 3px;
-      left: 3px;
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: var(--accent);
-      box-shadow: 0 0 6px var(--accent);
-    }
-
-    .sat-info {
-      flex: 1;
-      min-width: 0;
-    }
-
-    .sat-name {
-      font-size: 12.5px;
-      font-weight: 600;
-      color: var(--text-primary);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .sat-norad {
-      font-family: var(--font-mono);
-      font-size: 10px;
-      color: var(--text-secondary);
-      margin-top: 2px;
-    }
-
-    .sat-alt {
-      font-family: var(--font-mono);
-      font-size: 10px;
-      color: var(--text-muted);
-      flex-shrink: 0;
-    }
-
-    .list-status {
-      padding: 16px;
-      text-align: center;
-      color: var(--text-muted);
-      font-size: 12px;
-      font-style: italic;
-    }
-
-    .load-more-btn {
-      display: block;
-      width: calc(100% - 16px);
-      margin: 8px auto;
-      padding: 8px;
-      background: rgba(0, 229, 255, 0.06);
-      border: 1px solid var(--border-color);
-      border-radius: var(--radius-sm);
-      color: var(--accent);
-      font-family: var(--font-mono);
-      font-size: 11px;
-      cursor: pointer;
-      transition: all var(--transition);
-      text-transform: uppercase;
-      letter-spacing: 1px;
-    }
-
-    .load-more-btn:hover {
-      background: rgba(0, 229, 255, 0.12);
-      border-color: var(--accent);
-    }
-
-    /* ================================================================
-       RIGHT CONTENT AREA
-       ================================================================ */
-    .content {
-      display: flex;
-      flex-direction: column;
-      padding: 24px 32px;
-      overflow-y: auto;
-      max-height: calc(100vh - 60px);
-      gap: 24px;
-    }
-
-    /* Empty state */
-    .empty-state {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      text-align: center;
-      gap: 16px;
-      opacity: 0.6;
-    }
-
-    .empty-icon {
-      font-size: 64px;
-      opacity: 0.4;
-    }
-
-    .empty-title {
-      font-size: 18px;
-      font-weight: 600;
-      color: var(--text-secondary);
-    }
-
-    .empty-sub {
-      font-size: 13px;
-      color: var(--text-muted);
-      max-width: 360px;
-      line-height: 1.6;
-    }
-
-    /* ================================================================
-       PANELS & VISUAL CARDS
-       ================================================================ */
-    .panel {
-      background: var(--bg-panel);
-      border: 1px solid var(--border-color);
-      border-radius: var(--radius);
-      backdrop-filter: blur(16px);
-      overflow: hidden;
-    }
-
-    .panel-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 16px 20px;
-      border-bottom: 1px solid var(--border-color);
-    }
-
-    .panel-tag {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-family: var(--font-mono);
-      font-size: 10px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 2px;
-      color: var(--accent);
-    }
-
-    .panel-tag-dot {
-      width: 6px;
-      height: 6px;
-      background: var(--accent);
-      border-radius: 50%;
-      box-shadow: 0 0 8px var(--accent);
-    }
-
-    .locked-name {
-      font-family: var(--font-mono);
-      font-size: 13px;
-      font-weight: 700;
-      color: var(--text-primary);
-      background: rgba(0, 229, 255, 0.08);
-      padding: 5px 14px;
-      border-radius: 20px;
-      border: 1px solid var(--border-color);
-    }
-
-    .panel-body {
-      padding: 20px;
-    }
-
-    /* Telemetry grid & Orbit Radar layout */
-    .telemetry-layout {
-      display: grid;
-      grid-template-columns: 1fr 300px;
-      gap: 20px;
-    }
-
-    @media (max-width: 1100px) {
-      .telemetry-layout {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    .telemetry-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-      gap: 14px;
-    }
-
-    .telem-item {
-      background: rgba(0, 0, 0, 0.25);
-      border: 1px solid rgba(255, 255, 255, 0.04);
-      border-radius: var(--radius-sm);
-      padding: 14px 16px;
-      transition: border-color var(--transition);
-    }
-
-    .telem-item:hover {
-      border-color: var(--border-color);
-    }
-
-    .telem-label {
-      font-size: 10px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 1.5px;
-      color: var(--text-muted);
-      margin-bottom: 6px;
-    }
-
-    .telem-value {
-      font-family: var(--font-mono);
-      font-size: 17px;
-      font-weight: 700;
-      color: var(--text-primary);
-    }
-
-    .telem-unit {
-      font-size: 11px;
-      font-weight: 400;
-      color: var(--text-secondary);
-      margin-left: 4px;
-    }
-
-    /* 2D Orbit Canvas Radar */
-    .orbit-radar-card {
-      background: rgba(0, 0, 0, 0.35);
-      border: 1px solid var(--border-color);
-      border-radius: var(--radius-sm);
-      padding: 14px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      position: relative;
-    }
-
-    .radar-title {
-      font-family: var(--font-mono);
-      font-size: 10px;
-      text-transform: uppercase;
-      letter-spacing: 1.5px;
-      color: var(--accent);
-      margin-bottom: 8px;
-
-    }
-
-    #orbitCanvas {
-      width: 250px;
-      height: 180px;
-      display: block;
-    }
-
-    .telemetry-panel {
-      display: none;
-    }
-
-    .telemetry-panel.visible {
-      display: block;
-      animation: fadeSlideIn 0.35s ease-out;
-    }
-
-    /* ================================================================
-       ANALYZE BUTTON
-       ================================================================ */
-    .analyze-section {
-      display: none;
-    }
-
-    .analyze-section.visible {
-      display: flex;
-      align-items: center;
-      gap: 16px;
-      animation: fadeSlideIn 0.35s ease-out;
-    }
-
-    @keyframes fadeSlideIn {
-      from {
-        opacity: 0;
-        transform: translateY(12px);
-      }
-
-      to {
-        opacity: 1;
-        transform: translateY(0);
-      }
-    }
-
-    .analyze-btn {
-      padding: 12px 32px;
-      background: linear-gradient(135deg, var(--accent), #6c3cff);
-      border: none;
-      border-radius: var(--radius-sm);
-      color: #fff;
-      font-family: var(--font-mono);
-      font-size: 12px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 2px;
-      cursor: pointer;
-      transition: all var(--transition);
-      box-shadow: 0 4px 20px rgba(0, 229, 255, 0.25);
-      position: relative;
-      overflow: hidden;
-    }
-
-    .analyze-btn:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 6px 30px rgba(0, 229, 255, 0.35);
-    }
-
-    .analyze-btn:active {
-      transform: translateY(0);
-    }
-
-    .analyze-btn:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-      transform: none;
-      box-shadow: none;
-    }
-
-    .analyze-hint {
-      font-size: 12px;
-      color: var(--text-muted);
-    }
-
-    /* ================================================================
-       LOADING SPINNER
-       ================================================================ */
-    .loading-overlay {
-      display: none;
-    }
-
-    .loading-overlay.visible {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 20px;
-      padding: 60px 20px;
-      animation: fadeSlideIn 0.3s ease-out;
-    }
-
-    .spinner-ring {
-      width: 56px;
-      height: 56px;
-      border: 3px solid var(--border-color);
-      border-top-color: var(--accent);
-      border-radius: 50%;
-      animation: spin 1s linear infinite;
-    }
-
-    @keyframes spin {
-      to {
-        transform: rotate(360deg);
-      }
-    }
-
-    .loading-text {
-      font-family: var(--font-mono);
-      font-size: 12px;
-      color: var(--text-secondary);
-      text-transform: uppercase;
-      letter-spacing: 2px;
-    }
-
-    .loading-sub {
-      font-size: 11px;
-      color: var(--text-muted);
-      margin-top: -8px;
-    }
-
-    /* ================================================================
-       RESULTS PANEL & VISUAL FILTERS
-       ================================================================ */
-    .results-panel {
-      display: none;
-    }
-
-    .results-panel.visible {
-      display: block;
-      animation: fadeSlideIn 0.4s ease-out;
-    }
-
-    .results-toolbar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 12px;
-      margin-bottom: 16px;
-    }
-
-    .filter-group {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .filter-btn {
-      padding: 6px 14px;
-      background: rgba(0, 0, 0, 0.3);
-      border: 1px solid var(--border-color);
-      border-radius: 20px;
-      color: var(--text-secondary);
-      font-family: var(--font-mono);
-      font-size: 10px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all var(--transition);
-    }
-
-    .filter-btn.active,
-    .filter-btn:hover {
-      background: rgba(0, 229, 255, 0.15);
-      color: var(--accent);
-      border-color: var(--accent);
-    }
-
-    .export-group {
-      display: flex;
-      gap: 8px;
-    }
-
-    .export-btn {
-      padding: 6px 14px;
-      background: rgba(0, 229, 255, 0.08);
-      border: 1px solid var(--border-color);
-      border-radius: var(--radius-sm);
-      color: var(--text-primary);
-      font-family: var(--font-mono);
-      font-size: 10.5px;
-      cursor: pointer;
-      transition: all var(--transition);
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .export-btn:hover {
-      background: rgba(0, 229, 255, 0.2);
-      border-color: var(--accent);
-      color: var(--accent);
-    }
-
-    .results-stats {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-      gap: 12px;
-      margin-bottom: 20px;
-    }
-
-    .stat-card {
-      background: rgba(0, 0, 0, 0.25);
-      border: 1px solid rgba(255, 255, 255, 0.04);
-      border-radius: var(--radius-sm);
-      padding: 16px;
-      text-align: center;
-      transition: border-color var(--transition);
-      cursor: pointer;
-    }
-
-    .stat-card:hover {
-      border-color: var(--border-color);
-    }
-
-    .stat-card.high {
-      border-left: 3px solid var(--risk-high);
-    }
-
-    .stat-card.medium {
-      border-left: 3px solid var(--risk-medium);
-    }
-
-    .stat-card.low {
-      border-left: 3px solid var(--risk-low);
-    }
-
-    .stat-value {
-      font-family: var(--font-mono);
-      font-size: 26px;
-      font-weight: 700;
-    }
-
-    .stat-card.high .stat-value {
-      color: var(--risk-high);
-    }
-
-    .stat-card.medium .stat-value {
-      color: var(--risk-medium);
-    }
-
-    .stat-card.low .stat-value {
-      color: var(--risk-low);
-    }
-
-    .stat-label {
-      font-size: 10px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 1.5px;
-      color: var(--text-muted);
-      margin-top: 4px;
-    }
-
-    .stat-card:not(.high):not(.medium):not(.low) .stat-value {
-      color: var(--accent);
-    }
-
-    /* Results table */
-    .results-table-wrap {
-      overflow-x: auto;
-      border: 1px solid var(--border-color);
-      border-radius: var(--radius);
-    }
-
-    .results-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 12.5px;
-    }
-
-    .results-table thead {
-      background: rgba(0, 229, 255, 0.04);
-    }
-
-    .results-table th {
-      padding: 12px 16px;
-      text-align: left;
-      font-family: var(--font-mono);
-      font-size: 10px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 1.5px;
-      color: var(--text-secondary);
-      border-bottom: 1px solid var(--border-color);
-      white-space: nowrap;
-    }
-
-    .results-table td {
-      padding: 11px 16px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.03);
-      vertical-align: middle;
-    }
-
-    .results-table tbody tr {
-      transition: background var(--transition);
-      cursor: pointer;
-    }
-
-    .results-table tbody tr:hover {
-      background: rgba(0, 229, 255, 0.05);
-    }
-
-    .results-table .col-norad {
-      font-family: var(--font-mono);
-      font-weight: 600;
-      color: var(--accent);
-    }
-
-    .results-table .col-name {
-      font-weight: 500;
-      max-width: 200px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .results-table .col-tca {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      color: var(--text-secondary);
-    }
-
-    .results-table .col-dist,
-    .results-table .col-vel {
-      font-family: var(--font-mono);
-      font-weight: 600;
-      text-align: right;
-    }
-
-    .risk-badge {
-      display: inline-block;
-      padding: 3px 10px;
-      border-radius: 20px;
-      font-family: var(--font-mono);
-      font-size: 10px;
-      font-weight: 700;
-      letter-spacing: 1px;
-      text-transform: uppercase;
-    }
-
-    .risk-badge.HIGH {
-      color: var(--risk-high);
-      background: var(--risk-high-bg);
-      border: 1px solid rgba(255, 61, 87, 0.25);
-    }
-
-    .risk-badge.MEDIUM {
-      color: var(--risk-medium);
-      background: var(--risk-medium-bg);
-      border: 1px solid rgba(255, 176, 32, 0.25);
-    }
-
-    .risk-badge.LOW {
-      color: var(--risk-low);
-      background: var(--risk-low-bg);
-      border: 1px solid rgba(0, 229, 255, 0.2);
-    }
-
-    .results-meta {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-top: 14px;
-      font-family: var(--font-mono);
-      font-size: 10px;
-      color: var(--text-muted);
-      text-transform: uppercase;
-      letter-spacing: 1px;
-    }
-
-    /* ================================================================
-       EVENT DETAIL MODAL
-       ================================================================ */
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      background: rgba(4, 8, 18, 0.8);
-      backdrop-filter: blur(12px);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      z-index: 1000;
-      padding: 20px;
-    }
-
-    .modal-backdrop.visible {
-      display: flex;
-      animation: fadeIn 0.25s ease-out;
-    }
-
-    @keyframes fadeIn {
-      from {
-        opacity: 0;
-      }
-
-      to {
-        opacity: 1;
-      }
-    }
-
-    .modal-card {
-      background: var(--bg-secondary);
-      border: 1px solid var(--border-glow);
-      border-radius: var(--radius);
-      width: 100%;
-      max-width: 580px;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.8), 0 0 30px var(--accent-glow);
-      overflow: hidden;
-      animation: scaleUp 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.275);
-    }
-
-    @keyframes scaleUp {
-      from {
-        transform: scale(0.92);
-        opacity: 0;
-      }
-
-      to {
-        transform: scale(1);
-        opacity: 1;
-      }
-    }
-
-    .modal-header {
-      padding: 16px 20px;
-      border-bottom: 1px solid var(--border-color);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-    }
-
-    .modal-title {
-      font-family: var(--font-mono);
-      font-size: 13px;
-      font-weight: 700;
-      color: var(--accent);
-      text-transform: uppercase;
-      letter-spacing: 1px;
-    }
-
-    .modal-close {
-      background: none;
-      border: none;
-      color: var(--text-muted);
-      font-size: 20px;
-      cursor: pointer;
-      padding: 0 4px;
-      transition: color var(--transition);
-    }
-
-    .modal-close:hover {
-      color: var(--text-primary);
-    }
-
-    .modal-body {
-      padding: 20px;
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-    }
-
-    .modal-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 12px;
-    }
-
-    .modal-item {
-      background: rgba(0, 0, 0, 0.3);
-      padding: 12px;
-      border-radius: var(--radius-sm);
-      border: 1px solid rgba(255, 255, 255, 0.04);
-    }
-
-    .modal-label {
-      font-size: 10px;
-      color: var(--text-muted);
-      text-transform: uppercase;
-      letter-spacing: 1px;
-      margin-bottom: 4px;
-    }
-
-    .modal-val {
-      font-family: var(--font-mono);
-      font-size: 15px;
-      font-weight: 700;
-      color: var(--text-primary);
-    }
-
-    /* Responsive */
-    @media (max-width: 900px) {
-      .main-grid {
-        grid-template-columns: 1fr;
-      }
-
-      .sidebar {
-        max-height: 45vh;
-        border-right: none;
-        border-bottom: 1px solid var(--border-color);
-      }
-
-      .content {
-        max-height: none;
-      }
-    }
-  </style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}" />
 </head>
 
 <body>
-
-  <!-- ============================================================
-       HEADER
-       ============================================================ -->
-  <header class="header">
-    <div class="header-left">
-      <div class="logo-icon">&#x1F6F0;</div>
+  <!-- ============================================================ HEADER -->
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <circle cx="16" cy="16" r="5.5" />
+        <ellipse cx="16" cy="16" rx="13" ry="6.5" transform="rotate(-35 16 16)" />
+        <circle cx="26.2" cy="9.4" r="2" fill="currentColor" stroke="none" />
+      </svg>
       <div>
-        <div class="logo-text">Orbit Sentinel</div>
-        <div class="logo-sub">Satellite Collision Risk Analyzer</div>
+        <div class="brand-name">KESSLER LOOKOUT</div>
+        <div class="brand-sub">COLLISION RISK OBSERVATORY</div>
       </div>
+      <div class="brand-divider"></div>
     </div>
-    <div class="header-right">
-      <div class="status-badge">
-        <span class="status-dot"></span>
-        <span>System Online</span>
-      </div>
-      <div>
-        <span class="tracking-count" id="trackingCount">--</span>
-        <span class="tracking-label"> objects tracked</span>
-      </div>
-      <div class="clock" id="clock">--:--:-- UTC</div>
+    <div class="topbar-right">
+      <span class="pill pill-green" id="sourcePill"><span class="pill-dot"></span><span id="sourceText">TLE · LOADING</span></span>
+      <button class="btn-ghost" type="button" id="refreshBtn" onclick="refreshData()" title="Reload the catalog file and positions">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path d="M21 12a9 9 0 1 1-2.6-6.4" /><path d="M21 4v5h-5" />
+        </svg>
+        Refresh data
+      </button>
+      <span class="conn" id="connStatus"><span class="dot"></span><span id="connText">Connecting…</span></span>
+      <span class="clock"><span id="clock">--:--:--</span> <small>UTC</small></span>
     </div>
   </header>
 
-  <!-- ============================================================
-       MAIN LAYOUT
-       ============================================================ -->
-  <div class="main-grid">
-
-    <!-- LEFT SIDEBAR -->
-    <aside class="sidebar">
-      <div class="sidebar-header">
-        <div class="sidebar-title">Orbiting Assets</div>
-        <button class="import-tle-btn" onclick="openTleModal()">
-          &#x2795; Import / Paste Custom TLE
-        </button>
-        <div class="quick-chips">
-          <button class="chip-btn" onclick="quickSelect(62301)">STARLINK-32648</button>
-          <button class="chip-btn" onclick="quickSelect(25544)">ISS (ZARYA)</button>
-          <button class="chip-btn" onclick="quickSelect(55109)">ASTROCAST</button>
-          <button class="chip-btn" onclick="quickSelect(58646)">TIANMU-1</button>
+  <main class="page">
+    <!-- ========================================================== KPIs -->
+    <section class="kpis">
+      <div class="kpi">
+        <div class="kpi-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <ellipse cx="12" cy="12" rx="9" ry="4" transform="rotate(-35 12 12)" /><circle cx="12" cy="12" r="2.2" />
+          </svg>
         </div>
-        <form id="searchForm" onsubmit="handleSearchSubmit(event); return false;" class="search-box">
-          <span class="search-icon">&#x1F50D;</span>
-          <input type="text" class="search-input" id="searchInput"
-            placeholder="Type ISS or NORAD ID (e.g. 25544) and press Enter..." autocomplete="off"
-            oninput="onSearchInput(this.value)" onkeyup="if(event.key === 'Enter') handleSearchSubmit(event)" />
-          <button id="clearSearchBtn" type="button" onclick="clearSearch()"
-            style="display:none; position:absolute; right:95px; top:50%; transform:translateY(-50%); background:none; border:none; color:var(--accent); cursor:pointer; font-size:18px; font-weight:bold; padding:2px 6px;">&times;</button>
-          <button type="button" onclick="handleSearchSubmit(event)" class="search-submit-btn">Analyze</button>
-        </form>
-      </div>
-      <div class="sat-list" id="satList">
-        <div class="list-status" id="listStatus">Loading catalog...</div>
-      </div>
-    </aside>
-
-    <!-- RIGHT CONTENT -->
-    <main class="content" id="contentArea">
-
-      <!-- Empty state (default) -->
-      <div class="empty-state" id="emptyState">
-        <div class="empty-icon">&#x1F6F0;</div>
-        <div class="empty-title">Select a Satellite</div>
-        <div class="empty-sub">
-          Search or browse the catalog on the left to select a satellite.
-          You'll see its orbital telemetry and can run a collision risk analysis.
+        <div>
+          <div class="kpi-label">Catalog objects</div>
+          <div class="kpi-value" id="kpiObjects">—</div>
         </div>
+        <div class="kpi-note" id="kpiObjectsNote">TLE orbital elements</div>
       </div>
+      <div class="kpi">
+        <div class="kpi-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <circle cx="12" cy="12" r="6" /><path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
+          </svg>
+        </div>
+        <div>
+          <div class="kpi-label">Current position samples</div>
+          <div class="kpi-value" id="kpiPositions">—</div>
+        </div>
+        <div class="kpi-note">SGP4 prediction · not telemetry</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M5 20v-4M10 20v-8M15 20v-11M20 20V5" />
+          </svg>
+        </div>
+        <div>
+          <div class="kpi-label">Latest position refresh</div>
+          <div class="kpi-value" id="kpiRefresh">—</div>
+        </div>
+        <div class="kpi-note">UTC · smooth interpolated movement</div>
+      </div>
+    </section>
 
-      <!-- Telemetry panel + 2D Radar -->
-      <div class="telemetry-panel" id="telemetryPanel">
-        <div class="panel">
-          <div class="panel-header">
-            <div class="panel-tag">
-              <span class="panel-tag-dot"></span>
-              Asset Locked
-            </div>
-            <div class="locked-name" id="lockedName">--</div>
+    <div class="stale-banner" id="staleBanner" hidden></div>
+
+    <!-- ===================================================== WORKSPACE -->
+    <section class="workspace">
+
+      <!-- LEFT: catalog / conjunctions -->
+      <aside class="card left">
+        <div class="tabs" role="tablist">
+          <button class="tab active" type="button" role="tab" id="tabCatalog" aria-selected="true"
+            onclick="showTab('catalog')">Object catalog</button>
+          <button class="tab" type="button" role="tab" id="tabConj" aria-selected="false"
+            onclick="showTab('conj')">Conjunctions <span class="tab-count" id="conjCount" hidden></span></button>
+        </div>
+
+        <div class="tab-panel" id="panelCatalog" role="tabpanel">
+          <div class="panel-head"><span>Object catalog</span><span class="count-pill" id="catalogCount">—</span></div>
+          <form class="search" onsubmit="event.preventDefault(); onSearchInput(document.getElementById('searchInput').value, true);">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" />
+            </svg>
+            <input type="search" id="searchInput" placeholder="Name or NORAD ID" autocomplete="off"
+              aria-label="Search the catalog by name or NORAD ID" />
+          </form>
+          <div class="chips" id="typeChips" role="group" aria-label="Object type">
+            <button class="chip active" type="button" data-type="ALL">All objects</button>
+            <button class="chip" type="button" data-type="PAYLOAD">Payloads</button>
+            <button class="chip" type="button" data-type="DEBRIS">Debris</button>
+            <button class="chip" type="button" data-type="ROCKET_BODY">Rockets</button>
           </div>
-          <div class="panel-body">
-            <div class="telemetry-layout">
-              <div class="telemetry-grid" id="telemetryGrid">
-                <!-- Filled by JS -->
-              </div>
-              <div class="orbit-radar-card">
-                <div class="radar-title">Orbit Profile Visualizer</div>
-                <canvas id="orbitCanvas"></canvas>
-              </div>
-            </div>
+          <div class="obj-list" id="satList">
+            <div class="list-status">Loading catalog…</div>
           </div>
-        </div>
-      </div>
-
-      <!-- Analyze button -->
-      <div class="analyze-section" id="analyzeSection">
-        <button class="analyze-btn" id="analyzeBtn" onclick="runAnalysis()">
-          &#x26A0; Analyze Collision Risk
-        </button>
-        <span class="analyze-hint">
-          Runs broad-phase altitude filter + narrow-phase SGP4 propagation (24h window)
-        </span>
-      </div>
-
-      <!-- Loading spinner -->
-      <div class="loading-overlay" id="loadingOverlay">
-        <div class="spinner-ring"></div>
-        <div class="loading-text">Analyzing Conjunctions</div>
-        <div class="loading-sub">
-          Running SGP4 propagation across candidate satellites...
-        </div>
-      </div>
-
-      <!-- Results panel -->
-      <div class="results-panel" id="resultsPanel">
-        <div class="panel">
-          <div class="panel-header">
-            <div class="panel-tag">
-              <span class="panel-tag-dot"></span>
-              Conjunction Risk Report
-            </div>
-            <div id="resultsMeta" class="locked-name" style="font-size:11px;">--</div>
-          </div>
-          <div class="panel-body">
-
-            <!-- Toolbar & filters -->
-            <div class="results-toolbar">
-              <div class="filter-group">
-                <span
-                  style="font-size:11px; color:var(--text-muted); font-family:var(--font-mono); margin-right:4px;">Filter:</span>
-                <button class="filter-btn active" onclick="filterRisk('ALL')" id="filterALL">ALL</button>
-                <button class="filter-btn" onclick="filterRisk('HIGH')" id="filterHIGH">HIGH</button>
-                <button class="filter-btn" onclick="filterRisk('MEDIUM')" id="filterMEDIUM">MEDIUM</button>
-                <button class="filter-btn" onclick="filterRisk('LOW')" id="filterLOW">LOW</button>
-              </div>
-              <div class="export-group">
-                <button class="export-btn" onclick="downloadExport('json')">&#x1F4BE; Export JSON</button>
-                <button class="export-btn" onclick="downloadExport('csv')">&#x1F4CA; Export CSV</button>
-              </div>
-            </div>
-
-            <!-- Stats cards -->
-            <div class="results-stats" id="resultsStats"></div>
-
-            <!-- Table -->
-            <div class="results-table-wrap">
-              <table class="results-table">
-                <thead>
-                  <tr>
-                    <th>Risk Level</th>
-                    <th>NORAD ID</th>
-                    <th>Candidate Satellite</th>
-                    <th>TCA (UTC)</th>
-                    <th style="text-align:right">Min Distance</th>
-                    <th style="text-align:right">Rel. Velocity</th>
-                  </tr>
-                </thead>
-                <tbody id="resultsBody"></tbody>
-              </table>
-            </div>
-            <div class="results-meta" id="resultsFooter"></div>
+          <div class="panel-foot">
+            <span id="listFoot">—</span>
+            <button class="link" type="button" onclick="openTleModal()">+ Import TLE</button>
           </div>
         </div>
-      </div>
 
-    </main>
+        <div class="tab-panel" id="panelConj" role="tabpanel" hidden>
+          <div class="empty" id="conjEmpty">
+            Select an object, then press <strong>Analyze collision risk</strong> in the details panel to list its close
+            approaches here.
+          </div>
+          <div class="tab-panel" id="conjContent" hidden>
+            <div class="panel-head"><span id="conjTitle">—</span><span class="count-pill" id="conjTotal">—</span></div>
+            <div class="level-chips" id="levelChips"></div>
+            <div class="notes-banner" id="notesBanner" hidden></div>
+            <div class="obj-list" id="conjList"></div>
+            <div class="panel-foot">
+              <button class="link" type="button" onclick="openReportModal()">Full report ›</button>
+              <span>
+                <button class="link" type="button" onclick="downloadExport('json')">JSON</button> ·
+                <button class="link" type="button" onclick="downloadExport('csv')">CSV</button>
+              </span>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- CENTRE: globe + timeline -->
+      <section class="center">
+        <div class="card globe-card">
+          <div class="globe-stage" id="globeStage">
+            <canvas id="globeCanvas" aria-label="Globe showing catalog objects"></canvas>
+
+            <div class="globe-overlay-top">
+              <div>
+                <div class="eyebrow">Orbital view</div>
+                <div class="eyebrow green">● <span id="viewCaption">Current prediction</span></div>
+              </div>
+              <div class="eyebrow dim">Earth-fixed / km</div>
+            </div>
+
+            <div class="seg" id="viewMode" role="group" aria-label="Path display">
+              <button class="active" type="button" data-mode="inertial">Orbit around Earth</button>
+              <button type="button" data-mode="ground">Earth-relative path</button>
+            </div>
+
+            <div class="globe-tools">
+              <button type="button" onclick="earthView && earthView.resetView()" title="Reset view" aria-label="Reset view">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18" />
+                </svg>
+              </button>
+              <button type="button" onclick="focusSelected()" title="Focus selected object" aria-label="Focus selected object">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                  <circle cx="12" cy="12" r="6" /><circle cx="12" cy="12" r="1.5" fill="currentColor" />
+                  <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
+                </svg>
+              </button>
+              <button type="button" onclick="clearSelection()" title="Clear selection" aria-label="Clear selection">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                  <circle cx="12" cy="12" r="8" /><path d="m6.5 17.5 11-11" />
+                </svg>
+              </button>
+            </div>
+
+            <div class="sat-label" id="satLabel" hidden></div>
+            <div class="sat-label secondary" id="satLabel2" hidden></div>
+            <div class="globe-loading" id="globeLoading">Loading positions…</div>
+          </div>
+          <div class="legend">
+            <span class="lg" style="--c:var(--type-payload)">Payload</span>
+            <span class="lg" style="--c:var(--type-debris)">Debris</span>
+            <span class="lg" style="--c:var(--type-rocket)">Rocket body</span>
+            <span class="lg" style="--c:var(--type-unknown)">Unclassified</span>
+          </div>
+          <div class="globe-foot">
+            <span id="sampleCount">— position samples</span>
+            <span>Drag to rotate · scroll to zoom · click a dot to select</span>
+          </div>
+        </div>
+
+        <div class="card timeline-card">
+          <div class="tl-row">
+            <span class="tl-time">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" />
+              </svg>
+              <strong id="simTime">--:--:--</strong> <span class="dim">UTC</span> <span class="dim" id="simDate"></span>
+            </span>
+            <div class="tl-controls">
+              <button class="btn-ghost" type="button" id="playBtn" onclick="togglePlay()" aria-label="Pause">❚❚</button>
+              <select id="speedSel" aria-label="Playback speed" onchange="setSpeed(Number(this.value))">
+                <option value="1">1×</option>
+                <option value="60">60×</option>
+                <option value="300">300×</option>
+                <option value="1200">1200×</option>
+              </select>
+              <button class="pill pill-green" type="button" id="nowBtn" onclick="goLive()">Now</button>
+            </div>
+          </div>
+          <div class="tl-slider">
+            <div class="tl-marks" id="tlMarks"></div>
+            <input type="range" id="timeSlider" min="0" max="1440" step="1" value="0" aria-label="Forecast time" />
+          </div>
+          <div class="tl-ends"><span id="tlStart">—</span><span id="tlEnd">—</span></div>
+        </div>
+      </section>
+
+      <!-- RIGHT: object details + collision risk -->
+      <aside class="card right">
+        <div class="panel-head big">
+          <span>Object details</span>
+          <button class="icon-btn" type="button" onclick="focusSelected()" title="Focus on globe" aria-label="Focus on globe">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <circle cx="12" cy="12" r="6" /><path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
+            </svg>
+          </button>
+        </div>
+        <div class="right-scroll">
+          <div class="empty" id="detailsEmpty">Select an object in the catalog or click a dot on the globe.</div>
+          <div id="details" hidden>
+            <span class="type-badge" id="dType">PAYLOAD</span>
+            <h2 class="obj-title" id="dName">—</h2>
+            <div class="obj-sub" id="dSub">TLE orbital elements</div>
+            <div class="callout" id="dCallout"></div>
+            <dl class="kv" id="dKv"></dl>
+            <div class="fine" id="dFine"></div>
+            <details class="more">
+              <summary>▸ More orbital elements</summary>
+              <dl class="kv" id="dMore"></dl>
+            </details>
+
+            <div class="section">
+              <div class="section-head"><span>Collision risk</span><span class="tag">SGP4 · EST. PC</span></div>
+              <div class="risk-actions">
+                <button class="btn-primary" type="button" id="analyzeBtn" onclick="runAnalysis()">Analyze collision risk</button>
+                <button class="btn-ghost" type="button" id="settingsToggle" onclick="toggleSettings()"
+                  aria-expanded="false" aria-controls="settingsDrawer" title="Screening settings">⚙</button>
+              </div>
+              <div class="settings-drawer" id="settingsDrawer" hidden>
+                <label>Window <span class="unit">h</span><input type="number" id="setHours" min="1" max="72" step="1" /></label>
+                <label>Grid step <span class="unit">s</span><input type="number" id="setStep" min="10" max="300" step="10" /></label>
+                <label>Report under <span class="unit">km</span><input type="number" id="setThreshold" min="1" max="200" step="1" /></label>
+                <label>Alt. margin <span class="unit">km</span><input type="number" id="setMargin" min="0" max="500" step="5" /></label>
+                <label class="full">Window start
+                  <select id="setStart">
+                    <option value="auto">Auto (now, or catalog epoch if stale)</option>
+                    <option value="now">Now</option>
+                    <option value="catalog_epoch">Catalog epoch</option>
+                  </select>
+                </label>
+                <div class="settings-note">The grid step only changes speed: every close approach is refined to millisecond TCA.
+                  <button class="link" type="button" onclick="resetSettings()">Reset</button></div>
+              </div>
+              <div class="progress" id="analysisProgress" hidden>
+                <div class="progress-label" id="loadingStage">Queued…</div>
+                <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="progressBar">
+                  <div class="progress-fill" id="progressFill"></div>
+                </div>
+              </div>
+              <div class="risk-summary" id="riskSummary"></div>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>Kessler Lookout · SGP4 propagation of public two-line elements</span>
+    <span>Not for operational spacecraft decisions. Pc uses an assumed covariance.</span>
+  </footer>
+
+  <!-- ===================================================== EVENT MODAL -->
+  <div class="modal-backdrop" id="eventModal" onclick="closeModal(event)">
+    <div class="modal-card modal-wide" onclick="event.stopPropagation()" role="dialog" aria-modal="true"
+      aria-labelledby="modalTitle">
+      <div class="modal-header">
+        <div class="modal-title" id="modalTitle">Conjunction analysis</div>
+        <button class="modal-close" type="button" onclick="closeModal()" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
   </div>
 
-  <!-- ============================================================
-       CONJUNCTION EVENT DETAIL MODAL
-       ============================================================ -->
-  <div class="modal-backdrop" id="eventModal" onclick="closeModal(event)">
-    <div class="modal-card" onclick="event.stopPropagation()">
+  <!-- ==================================================== REPORT MODAL -->
+  <div class="modal-backdrop" id="reportModal" onclick="closeReportModal(event)">
+    <div class="modal-card modal-xwide" onclick="event.stopPropagation()" role="dialog" aria-modal="true"
+      aria-labelledby="reportTitle">
       <div class="modal-header">
-        <div class="modal-title" id="modalTitle">Conjunction Analysis</div>
-        <button class="modal-close" onclick="closeModal()">&times;</button>
+        <div class="modal-title" id="reportTitle">Conjunction risk report</div>
+        <button class="modal-close" type="button" onclick="closeReportModal()" aria-label="Close">&times;</button>
       </div>
-      <div class="modal-body" id="modalBody">
-        <!-- Dynamic detail content -->
+      <div class="modal-body">
+        <div class="report-toolbar">
+          <div class="group" id="reportLevels"></div>
+          <div class="group">
+            <input type="search" class="table-search" id="tableSearch" placeholder="Filter name / NORAD"
+              aria-label="Filter events by name or NORAD ID" oninput="renderResultsTable(analysisResult)" />
+            <select class="table-select" id="typeFilter" aria-label="Filter by object type"
+              onchange="renderResultsTable(analysisResult)">
+              <option value="ALL">All types</option>
+              <option value="PAYLOAD">Payloads</option>
+              <option value="DEBRIS">Debris</option>
+              <option value="ROCKET_BODY">Rocket bodies</option>
+              <option value="UNKNOWN">Unknown</option>
+            </select>
+            <button class="export-btn" type="button" onclick="downloadExport('json')">Export JSON</button>
+            <button class="export-btn" type="button" onclick="downloadExport('csv')">Export CSV</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="results-table">
+            <thead>
+              <tr id="resultsHead">
+                <th data-sort="risk_level">Risk</th>
+                <th data-sort="candidate_norad">NORAD</th>
+                <th data-sort="candidate_name">Object</th>
+                <th data-sort="object_type">Type</th>
+                <th data-sort="tca_utc">TCA (UTC)</th>
+                <th data-sort="hours_from_start" class="num">T+ (h)</th>
+                <th data-sort="min_distance_km" class="num">Miss (km)</th>
+                <th data-sort="radial_km" class="num">Radial (km)</th>
+                <th data-sort="relative_velocity_kms" class="num">V<sub>rel</sub> (km/s)</th>
+                <th data-sort="pc" class="num">Est. Pc</th>
+                <th data-sort="tle_age_days" class="num">TLE age (d)</th>
+              </tr>
+            </thead>
+            <tbody id="resultsBody"></tbody>
+          </table>
+        </div>
+        <div class="results-meta" id="resultsFooter"></div>
       </div>
     </div>
   </div>
 
-  <!-- ============================================================
-       IMPORT CUSTOM TLE MODAL
-       ============================================================ -->
+  <!-- ===================================================== TLE MODAL -->
   <div class="modal-backdrop" id="tleModal" onclick="closeTleModal(event)">
-    <div class="modal-card" onclick="event.stopPropagation()">
+    <div class="modal-card" onclick="event.stopPropagation()" role="dialog" aria-modal="true" aria-labelledby="tleTitle">
       <div class="modal-header">
-        <div class="modal-title">&#x2795; Import / Paste Custom TLE</div>
-        <button class="modal-close" onclick="closeTleModal()">&times;</button>
+        <div class="modal-title" id="tleTitle">Import / paste a TLE</div>
+        <button class="modal-close" type="button" onclick="closeTleModal()" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
         <div style="font-size:12px; color:var(--text-secondary); line-height:1.5;">
-          Paste 2-line or 3-line TLE data below, or upload a <code>.tle</code> / <code>.txt</code> file to analyze its
-          orbit telemetry & collision risks against the full satellite catalog.
+          Paste 2-line or 3-line TLE data, or upload a <code>.tle</code> / <code>.txt</code> file. The object is added
+          to the catalog list and screened against the full catalog.
         </div>
         <textarea id="tleTextArea"
-          style="width:100%; height:110px; background:rgba(0,0,0,0.4); border:1px solid var(--border-color); border-radius:var(--radius-sm); color:var(--accent); font-family:var(--font-mono); font-size:11px; padding:10px; resize:vertical; outline:none;"
-          placeholder="0 STARLINK-32648&#10;1 62301U 24239A   26221.63251098  .00008157  00000-0  25227-3 0  9991&#10;2 62301  53.1592 189.0689 0001711  91.9214 268.1984 15.34404431 93005"></textarea>
-
-        <div
-          style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-top:8px;">
+          style="width:100%; height:110px; background:var(--bg-secondary); border:1px solid var(--border-strong); border-radius:var(--radius-sm); color:var(--accent); font-family:var(--font-mono); font-size:11px; padding:10px; resize:vertical; outline:none;"
+          placeholder="0 STARLINK-32648&#10;1 62301U 24239A   26221.63251098  .00008157  00000-0  25227-3 0  9991&#10;2 62301  53.1592 189.0689 0001711  91.9214 268.1984 15.34404431 93005"
+          spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off"></textarea>
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
           <div style="display:flex; gap:8px;">
-            <input type="file" id="tleFileInput" style="display:none" onchange="handleTleFileUpload(event)"
-              accept=".tle,.txt">
-            <button class="export-btn" onclick="document.getElementById('tleFileInput').click()">&#x1F4C2; Upload
-              File</button>
-            <button class="export-btn" onclick="loadSampleTle()">&#x26A1; Load Sample</button>
+            <input type="file" id="tleFileInput" style="display:none" onchange="handleTleFileUpload(event)" accept=".tle,.txt">
+            <button class="export-btn" type="button" onclick="document.getElementById('tleFileInput').click()">Upload file</button>
+            <button class="export-btn" type="button" onclick="loadSampleTle()">Load sample</button>
           </div>
-          <button class="analyze-btn" style="padding:8px 20px; font-size:11px;" onclick="submitCustomTle()">Import &
-            Lock Satellite</button>
+          <button class="analyze-btn" type="button" id="tleImportBtn" onclick="submitCustomTle()">Import &amp; analyze</button>
         </div>
-        <div id="tleErrorMsg"
-          style="display:none; color:var(--risk-high); font-size:11px; font-family:var(--font-mono); margin-top:6px;">
-        </div>
+        <div id="tleErrorMsg" style="display:none; color:var(--risk-high); font-size:11px; font-family:var(--font-mono);"></div>
       </div>
     </div>
   </div>
 
-  <!-- ============================================================
-       APPLICATION LOGIC
-       ============================================================ -->
-  <script>
-    let allSatellites = [];
-    let selectedNorad = null;
-    let selectedSatData = null;
-    let analysisResult = null;
-    let activeRiskFilter = 'ALL';
-    let searchTimeout = null;
-    let currentQuery = '';
-    let displayLimit = 200;
-    let animFrame = null;
-
-    function openTleModal() {
-      document.getElementById('tleModal').classList.add('visible');
-      document.getElementById('tleErrorMsg').style.display = 'none';
-    }
-
-    function closeTleModal() {
-      document.getElementById('tleModal').classList.remove('visible');
-    }
-
-    function loadSampleTle() {
-      document.getElementById('tleTextArea').value =
-        `0 STARLINK-32648
-1 62301U 24239A   26221.63251098  .00008157  00000-0  25227-3 0  9991
-2 62301  53.1592 189.0689 0001711  91.9214 268.1984 15.34404431 93005`;
-    }
-
-    function handleTleFileUpload(e) {
-      const file = e.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = (evt) => {
-        document.getElementById('tleTextArea').value = evt.target.result;
-      };
-      reader.readAsText(file);
-    }
-
-    async function submitCustomTle() {
-      const text = document.getElementById('tleTextArea').value.trim();
-      const errEl = document.getElementById('tleErrorMsg');
-      const importBtn = document.querySelector('#tleModal .analyze-btn');
-
-      errEl.style.display = 'none';
-
-      if (!text) {
-        errEl.textContent = 'Please paste TLE text or select a file first.';
-        errEl.style.display = 'block';
-        return;
-      }
-
-      if (importBtn) {
-        importBtn.disabled = true;
-        importBtn.textContent = 'IMPORTING...';
-      }
-
-      try {
-        const res = await fetch('/api/custom_tle', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ tle_text: text })
-        });
-
-        const raw = await res.text();
-        let data;
-
-        try {
-          data = JSON.parse(raw);
-        } catch {
-          throw new Error(`Server returned invalid JSON (HTTP ${res.status})`);
-        }
-
-        if (!res.ok || data.error || data.success === false) {
-          throw new Error(data.error || `TLE import failed (HTTP ${res.status})`);
-        }
-
-        const noradId = Number(data.norad_id);
-
-        if (!Number.isFinite(noradId)) {
-          throw new Error('The server did not return a valid NORAD ID.');
-        }
-
-        console.log('Custom TLE imported:', data);
-        console.log('Selecting imported satellite:', noradId);
-
-        // IMPORTANT: do not reload the catalog here.
-        // The imported TLE is stored separately from the catalog.
-        closeTleModal();
-
-        // selectSatellite() fetches the imported satellite from /api/satellite/<noradId>
-        await selectSatellite(noradId);
-
-        if (selectedNorad !== noradId || !selectedSatData) {
-          throw new Error(`Satellite ${noradId} was imported but could not be selected.`);
-        }
-
-        // Automatically run the collision-risk analysis.
-        await runAnalysis();
-
-      } catch (err) {
-        console.error('Custom TLE import failed:', err);
-        errEl.textContent = 'Error: ' + err.message;
-        errEl.style.display = 'block';
-      } finally {
-        if (importBtn) {
-          importBtn.disabled = false;
-          importBtn.textContent = 'Import & Lock Satellite';
-        }
-      }
-    }
-
-    // UTC Clock
-    function updateClock() {
-      const now = new Date();
-      document.getElementById('clock').textContent =
-        now.toISOString().slice(11, 19) + ' UTC';
-    }
-    setInterval(updateClock, 1000);
-    updateClock();
-
-    async function fetchJSON(url, opts = {}) {
-      const res = await fetch(url, opts);
-      if (!res.ok) throw new Error(`API error ${res.status}`);
-      return res.json();
-    }
-
-    // Load Catalog
-    async function loadCatalog(query = '', limit = 200) {
-      const params = new URLSearchParams();
-      if (query) params.set('q', query);
-      params.set('limit', limit);
-
-      try {
-        const data = await fetchJSON(`/api/catalog?${params}`);
-        if (data.total_catalog) {
-          document.getElementById('trackingCount').textContent =
-            data.total_catalog.toLocaleString();
-        }
-        return data;
-      } catch (e) {
-        console.error('Failed to load catalog:', e);
-        return { satellites: [], count: 0, total_matches: 0, total_catalog: 31771 };
-      }
-    }
-
-    // Render Satellite List
-    function renderSatList(satellites, totalMatches) {
-      const container = document.getElementById('satList');
-      const status = document.getElementById('listStatus');
-
-      if (satellites.length === 0) {
-        container.innerHTML = '';
-        status.style.display = 'block';
-        status.textContent = currentQuery
-          ? `No satellites match "${escapeHtml(currentQuery)}"`
-          : 'No satellites loaded';
-        return;
-      }
-
-      status.style.display = 'none';
-      let html = '';
-
-      if (currentQuery) {
-        html += `<div style="font-family:var(--font-mono); font-size:10px; color:var(--text-muted); padding:4px 8px 8px; text-transform:uppercase; letter-spacing:1px;">
-                   Found ${totalMatches.toLocaleString()} match${totalMatches === 1 ? '' : 'es'}
-                 </div>`;
-      }
-
-      for (const sat of satellites) {
-        const isActive = sat.norad_id === selectedNorad;
-        const altText = `${Math.round(sat.perigee_km)}–${Math.round(sat.apogee_km)} km`;
-        html += `
-          <div class="sat-item ${isActive ? 'active' : ''}"
-               id="sat-${sat.norad_id}"
-               onclick="onSatItemClick(${sat.norad_id})">
-            <div class="sat-radio"></div>
-            <div class="sat-info">
-              <div class="sat-name">${escapeHtml(sat.name)}</div>
-              <div class="sat-norad">NORAD ${sat.norad_id}</div>
-            </div>
-            <div class="sat-alt">${altText}</div>
-          </div>`;
-      }
-
-      if (satellites.length < totalMatches) {
-        html += `<button class="load-more-btn" onclick="loadMore()">
-                   Load more (${satellites.length} of ${totalMatches.toLocaleString()})
-                 </button>`;
-      }
-
-      container.innerHTML = html;
-    }
-
-    function escapeHtml(str) {
-      const div = document.createElement('div');
-      div.textContent = str;
-      return div.innerHTML;
-    }
-
-    // Search Input & Submit Logic
-    function onSearchInput(queryVal) {
-      clearTimeout(searchTimeout);
-      currentQuery = (queryVal || '').trim();
-      displayLimit = 200;
-      const clearBtn = document.getElementById('clearSearchBtn');
-      if (clearBtn) {
-        clearBtn.style.display = currentQuery ? 'block' : 'none';
-      }
-      searchTimeout = setTimeout(async () => {
-        try {
-          const data = await loadCatalog(currentQuery, displayLimit);
-          renderSatList(data.satellites, data.total_matches);
-        } catch (err) {
-          console.error('Realtime search failed:', err);
-        }
-      }, 100);
-    }
-
-    const searchInput = document.getElementById('searchInput');
-    const clearSearchBtn = document.getElementById('clearSearchBtn');
-
-    if (searchInput) {
-      searchInput.addEventListener('input', (e) => {
-        onSearchInput(e.target.value);
-      });
-      searchInput.addEventListener('keyup', (e) => {
-        if (e.key === 'Enter') {
-          handleSearchSubmit(e);
-        }
-      });
-    }
-
-    async function handleSearchSubmit(e) {
-      if (e) e.preventDefault();
-      clearTimeout(searchTimeout);
-      const inputEl = document.getElementById('searchInput');
-      const query = inputEl ? inputEl.value.trim() : currentQuery;
-      currentQuery = query;
-      displayLimit = 200;
-
-      if (clearSearchBtn) {
-        clearSearchBtn.style.display = query ? 'block' : 'none';
-      }
-
-      if (!query) {
-        const data = await loadCatalog('', 200);
-        renderSatList(data.satellites, data.total_matches);
-        return false;
-      }
-
-      try {
-        const data = await loadCatalog(query, 200);
-        renderSatList(data.satellites, data.total_matches);
-
-        if (data.satellites && data.satellites.length > 0) {
-          const topSat = data.satellites[0];
-          await selectSatellite(topSat.norad_id);
-          await runAnalysis();
-        } else {
-          alert(`No satellite found matching "${query}". Try importing it via "+ Import / Paste Custom TLE".`);
-        }
-      } catch (err) {
-        console.error('Search submit failed:', err);
-      }
-      return false;
-    }
-
-    async function clearSearch() {
-      if (searchInput) searchInput.value = '';
-      currentQuery = '';
-      displayLimit = 200;
-      if (clearSearchBtn) clearSearchBtn.style.display = 'none';
-      const data = await loadCatalog('', 200);
-      renderSatList(data.satellites, data.total_matches);
-    }
-
-    async function loadMore() {
-      displayLimit += 200;
-      const data = await loadCatalog(currentQuery, displayLimit);
-      renderSatList(data.satellites, data.total_matches);
-    }
-
-    async function quickSelect(noradId) {
-      const qStr = noradId.toString();
-      if (searchInput) searchInput.value = qStr;
-      currentQuery = qStr;
-      displayLimit = 200;
-      if (clearSearchBtn) clearSearchBtn.style.display = 'block';
-      const data = await loadCatalog(qStr, 200);
-      renderSatList(data.satellites, data.total_matches);
-      await selectSatellite(noradId);
-      await runAnalysis();
-    }
-
-    async function onSatItemClick(noradId) {
-      await selectSatellite(noradId);
-      await runAnalysis();
-    }
-
-    // Select Satellite
-    async function selectSatellite(noradId) {
-      try {
-        selectedNorad = noradId;
-
-        document.querySelectorAll('.sat-item').forEach(el => {
-          el.classList.toggle('active', el.id === `sat-${noradId}`);
-        });
-
-        const sat = await fetchJSON(`/api/satellite/${noradId}`);
-        selectedSatData = sat;
-
-        document.getElementById('emptyState').style.display = 'none';
-        document.getElementById('telemetryPanel').classList.add('visible');
-        document.getElementById('analyzeSection').classList.add('visible');
-        document.getElementById('resultsPanel').classList.remove('visible');
-        document.getElementById('loadingOverlay').classList.remove('visible');
-
-        document.getElementById('lockedName').textContent = `\u{1F512} LOCK: ${sat.name}`;
-
-        const grid = document.getElementById('telemetryGrid');
-        grid.innerHTML = `
-          ${telemCard('NORAD Catalog ID', sat.norad_id, '')}
-          ${telemCard('Inclination', sat.inclination_deg.toFixed(4), '\u00B0')}
-          ${telemCard('Apogee / Perigee', `${sat.apogee_km.toFixed(1)} / ${sat.perigee_km.toFixed(1)}`, 'km')}
-          ${telemCard('Eccentricity', sat.eccentricity.toFixed(7), '')}
-          ${telemCard('Mean Motion', sat.mean_motion_revday.toFixed(8), 'rev/day')}
-          ${telemCard('Semi-Major Axis', sat.semi_major_axis_km.toFixed(2), 'km')}
-        `;
-
-        document.getElementById('analyzeBtn').disabled = false;
-
-        // Draw Orbit Radar safely
-        try {
-          drawOrbitRadar(sat);
-        } catch (radarErr) {
-          console.warn('Radar render non-fatal error:', radarErr);
-        }
-
-        const el = document.getElementById(`sat-${noradId}`);
-        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      } catch (err) {
-        console.error('Error selecting satellite:', err);
-      }
-    }
-
-    function telemCard(label, value, unit) {
-      return `
-        <div class="telem-item">
-          <div class="telem-label">${label}</div>
-          <div class="telem-value">${value}<span class="telem-unit">${unit}</span></div>
-        </div>`;
-    }
-
-    // Three.js 3D & 2D Orbit Radar Visualizer
-    let threeRenderer = null;
-    let threeScene = null;
-    let threeCamera = null;
-    let threeSatMesh = null;
-    let threeOrbitLine = null;
-    let threeEarthGroup = null;
-    let threeSatAngle = 0;
-    let threeOrbitRadius = { a: 1, b: 1, incRad: 0 };
-
-    function drawOrbitRadar(sat) {
-      if (animFrame) cancelAnimationFrame(animFrame);
-
-      if (window.THREE) {
-        try {
-          initThreeOrbitView(sat);
-          return;
-        } catch (e) {
-          console.warn('Three.js 3D init failed, using 2D canvas:', e);
-        }
-      }
-      drawOrbitRadar2D(sat);
-    }
-
-    function initThreeOrbitView(sat) {
-      const canvas = document.getElementById('orbitCanvas');
-      const width = 250;
-      const height = 180;
-
-      if (!threeRenderer) {
-        threeScene = new THREE.Scene();
-        threeCamera = new THREE.PerspectiveCamera(45, width / height, 0.1, 1000);
-        threeCamera.position.set(0, 2.2, 5.8);
-        threeCamera.lookAt(0, 0, 0);
-
-        threeRenderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true });
-        threeRenderer.setSize(width, height);
-        threeRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-
-        // Ambient Light
-        const ambientLight = new THREE.AmbientLight(0x1a365d, 1.2);
-        threeScene.add(ambientLight);
-
-        // Directional Sun Light
-        const dirLight = new THREE.DirectionalLight(0x00e5ff, 2.2);
-        dirLight.position.set(5, 3, 5);
-        threeScene.add(dirLight);
-
-        const backLight = new THREE.DirectionalLight(0x007a8a, 1.0);
-        backLight.position.set(-5, -3, -5);
-        threeScene.add(backLight);
-
-        // Earth Group
-        threeEarthGroup = new THREE.Group();
-        threeScene.add(threeEarthGroup);
-
-        // Shaded Earth Globe
-        const earthGeo = new THREE.SphereGeometry(1.6, 32, 32);
-        const earthMat = new THREE.MeshPhongMaterial({
-          color: 0x0c2540,
-          emissive: 0x051324,
-          specular: 0x00e5ff,
-          shininess: 25,
-        });
-        const earthMesh = new THREE.Mesh(earthGeo, earthMat);
-        threeEarthGroup.add(earthMesh);
-
-        // Tactical Lat/Lon Grid Lines
-        const gridGeo = new THREE.SphereGeometry(1.61, 16, 16);
-        const gridMat = new THREE.MeshBasicMaterial({
-          color: 0x00e5ff,
-          wireframe: true,
-          transparent: true,
-          opacity: 0.15
-        });
-        const gridMesh = new THREE.Mesh(gridGeo, gridMat);
-        threeEarthGroup.add(gridMesh);
-
-        // Glowing Atmosphere Shell
-        const atmosGeo = new THREE.SphereGeometry(1.75, 32, 32);
-        const atmosMat = new THREE.MeshBasicMaterial({
-          color: 0x00e5ff,
-          transparent: true,
-          opacity: 0.12,
-          side: THREE.BackSide
-        });
-        const atmosMesh = new THREE.Mesh(atmosGeo, atmosMat);
-        threeEarthGroup.add(atmosMesh);
-
-        // Orbit Line
-        const orbitMat = new THREE.LineBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.8 });
-        threeOrbitLine = new THREE.Line(new THREE.BufferGeometry(), orbitMat);
-        threeScene.add(threeOrbitLine);
-
-        // Glowing Satellite Sphere
-        const satGeo = new THREE.SphereGeometry(0.09, 16, 16);
-        const satMat = new THREE.MeshBasicMaterial({ color: 0xff3d57 });
-        threeSatMesh = new THREE.Mesh(satGeo, satMat);
-        threeScene.add(threeSatMesh);
-
-        const satLight = new THREE.PointLight(0xff3d57, 2, 4);
-        threeSatMesh.add(satLight);
-      }
-
-      // Compute Orbit Geometry
-      const R_earth_km = 6378.137;
-      const hp = sat.perigee_km;
-      const ha = sat.apogee_km;
-      const r_p = 1.6 + (hp / R_earth_km) * 1.2;
-      const r_a = 1.6 + (ha / R_earth_km) * 1.2;
-      const a = (r_p + r_a) / 2;
-      const b = a * Math.sqrt(Math.max(0.01, 1 - Math.pow(sat.eccentricity, 2)));
-      const incRad = (sat.inclination_deg * Math.PI) / 180;
-
-      threeOrbitRadius = { a, b, incRad };
-
-      // Build Orbit Ring Line Points
-      const points = [];
-      const segments = 128;
-      for (let i = 0; i <= segments; i++) {
-        const theta = (i / segments) * Math.PI * 2;
-        const x = a * Math.cos(theta);
-        const z = b * Math.sin(theta);
-        const y = z * Math.sin(incRad);
-        const z_rot = z * Math.cos(incRad);
-        points.push(new THREE.Vector3(x, y, z_rot));
-      }
-      threeOrbitLine.geometry.dispose();
-      threeOrbitLine.geometry = new THREE.BufferGeometry().setFromPoints(points);
-
-      threeSatAngle = 0;
-
-      function renderThree() {
-        threeSatAngle += 0.02;
-        const x = threeOrbitRadius.a * Math.cos(threeSatAngle);
-        const z = threeOrbitRadius.b * Math.sin(threeSatAngle);
-        const y = z * Math.sin(threeOrbitRadius.incRad);
-        const z_rot = z * Math.cos(threeOrbitRadius.incRad);
-
-        threeSatMesh.position.set(x, y, z_rot);
-        threeEarthGroup.rotation.y += 0.005;
-
-        threeRenderer.render(threeScene, threeCamera);
-        animFrame = requestAnimationFrame(renderThree);
-      }
-      renderThree();
-    }
-
-    function drawOrbitRadar2D(sat) {
-      const canvas = document.getElementById('orbitCanvas');
-      const ctx = canvas.getContext('2d');
-      canvas.width = 250;
-      canvas.height = 180;
-
-      let angle = 0;
-      const R_earth = 40;
-      const hp = sat.perigee_km;
-      const ha = sat.apogee_km;
-      const r_p = R_earth + (hp / 6378) * R_earth * 0.8;
-      const r_a = R_earth + (ha / 6378) * R_earth * 0.8;
-
-      function render2D() {
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        const cx = canvas.width / 2;
-        const cy = canvas.height / 2;
-
-        ctx.beginPath();
-        ctx.arc(cx, cy, R_earth, 0, Math.PI * 2);
-        ctx.fillStyle = '#0f2942';
-        ctx.fill();
-        ctx.strokeStyle = '#00e5ff';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-
-        ctx.beginPath();
-        ctx.arc(cx, cy, R_earth + 4, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(0, 229, 255, 0.15)';
-        ctx.lineWidth = 3;
-        ctx.stroke();
-
-        const rx = (r_p + r_a) / 2;
-        const ry = rx * Math.sqrt(1 - Math.pow(sat.eccentricity, 2));
-
-        ctx.beginPath();
-        ctx.ellipse(cx, cy, rx, ry, sat.inclination_deg * Math.PI / 180, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(0, 229, 255, 0.4)';
-        ctx.lineWidth = 1;
-        ctx.setLineDash([4, 4]);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        angle += 0.02;
-        const incRad = sat.inclination_deg * Math.PI / 180;
-        const satX = cx + rx * Math.cos(angle) * Math.cos(incRad) - ry * Math.sin(angle) * Math.sin(incRad);
-        const satY = cy + rx * Math.cos(angle) * Math.sin(incRad) + ry * Math.sin(angle) * Math.cos(incRad);
-
-        ctx.beginPath();
-        ctx.arc(satX, satY, 5, 0, Math.PI * 2);
-        ctx.fillStyle = '#ff3d57';
-        ctx.shadowColor = '#ff3d57';
-        ctx.shadowBlur = 10;
-        ctx.fill();
-        ctx.shadowBlur = 0;
-
-        ctx.font = '9px "JetBrains Mono"';
-        ctx.fillStyle = '#7a8ba8';
-        ctx.fillText(`h_p: ${Math.round(hp)} km`, 8, canvas.height - 8);
-        ctx.fillText(`h_a: ${Math.round(ha)} km`, canvas.width - 80, canvas.height - 8);
-
-        animFrame = requestAnimationFrame(render2D);
-      }
-      render2D();
-    }
-
-    // Run Collision Analysis
-    async function runAnalysis() {
-      if (!selectedNorad) return;
-
-      const btn = document.getElementById('analyzeBtn');
-      btn.disabled = true;
-
-      document.getElementById('resultsPanel').classList.remove('visible');
-      document.getElementById('loadingOverlay').classList.add('visible');
-
-      try {
-        const data = await fetchJSON(`/api/analyze/${selectedNorad}`, { method: 'POST' });
-        analysisResult = data;
-        document.getElementById('loadingOverlay').classList.remove('visible');
-        renderResults(data);
-      } catch (e) {
-        document.getElementById('loadingOverlay').classList.remove('visible');
-        alert('Analysis failed: ' + e.message);
-        btn.disabled = false;
-      }
-    }
-
-    // Filter Risk
-    function filterRisk(level) {
-      activeRiskFilter = level;
-      document.querySelectorAll('.filter-btn').forEach(btn => {
-        btn.classList.toggle('active', btn.id === `filter${level}`);
-      });
-      if (analysisResult) renderResultsTable(analysisResult);
-    }
-
-    // Render Results
-    function renderResults(data) {
-      const panel = document.getElementById('resultsPanel');
-      panel.classList.add('visible');
-
-      document.getElementById('resultsMeta').textContent =
-        `${data.input_name} \u2014 ${data.total_events} events (${data.elapsed_seconds}s)`;
-
-      const stats = document.getElementById('resultsStats');
-      stats.innerHTML = `
-        ${statCard(data.total_events, 'Total Events', '', "filterRisk('ALL')")}
-        ${statCard(data.high, 'High Risk', 'high', "filterRisk('HIGH')")}
-        ${statCard(data.medium, 'Medium Risk', 'medium', "filterRisk('MEDIUM')")}
-        ${statCard(data.low, 'Low Risk', 'low', "filterRisk('LOW')")}
-        ${statCard(`${data.eliminated_pct}%`, 'Eliminated', '', '')}
-      `;
-
-      renderResultsTable(data);
-
-      document.getElementById('resultsFooter').innerHTML =
-        `<span>Catalog: ${data.catalog_size.toLocaleString()} objects</span>
-         <span>Broad-phase candidates: ${data.broad_phase_candidates.toLocaleString()}</span>
-         <span>Forecast: ${data.forecast_hours}h window</span>`;
-
-      document.getElementById('analyzeBtn').disabled = false;
-    }
-
-    function renderResultsTable(data) {
-      const tbody = document.getElementById('resultsBody');
-      let filtered = data.events;
-      if (activeRiskFilter !== 'ALL') {
-        filtered = data.events.filter(e => e.risk_level === activeRiskFilter);
-      }
-
-      if (filtered.length === 0) {
-        tbody.innerHTML = `
-          <tr>
-            <td colspan="6" style="text-align:center; padding:32px; color:var(--text-muted);">
-              No ${activeRiskFilter !== 'ALL' ? activeRiskFilter : ''} conjunction events found
-            </td>
-          </tr>`;
-        return;
-      }
-
-      tbody.innerHTML = filtered.map(ev => `
-        <tr onclick="openEventModal('${ev.candidate_norad}')">
-          <td><span class="risk-badge ${ev.risk_level}">${ev.risk_level}</span></td>
-          <td class="col-norad">${ev.candidate_norad}</td>
-          <td class="col-name" title="${escapeHtml(ev.candidate_name)}">${escapeHtml(ev.candidate_name)}</td>
-          <td class="col-tca">${ev.tca_utc}</td>
-          <td class="col-dist" style="text-align:right">${ev.min_distance_km.toFixed(4)} km</td>
-          <td class="col-vel" style="text-align:right">${ev.relative_velocity_kms.toFixed(4)} km/s</td>
-        </tr>`).join('');
-    }
-
-    function statCard(value, label, cls, onclickStr) {
-      return `
-        <div class="stat-card ${cls}" ${onclickStr ? `onclick="${onclickStr}"` : ''}>
-          <div class="stat-value">${value}</div>
-          <div class="stat-label">${label}</div>
-        </div>`;
-    }
-
-    // Modal Details
-    function openEventModal(candidateNorad) {
-      if (!analysisResult) return;
-      const event = analysisResult.events.find(e => e.candidate_norad == candidateNorad);
-      if (!event) return;
-
-      document.getElementById('modalTitle').textContent = `Conjunction Telemetry: ${event.candidate_name}`;
-      const body = document.getElementById('modalBody');
-
-      body.innerHTML = `
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <div>
-            <div style="font-size:12px; color:var(--text-muted);">TARGET ASSET vs THREAT OBJECT</div>
-            <div style="font-size:16px; font-weight:700; color:var(--accent);">${analysisResult.input_name} vs ${event.candidate_name}</div>
-          </div>
-          <span class="risk-badge ${event.risk_level}" style="font-size:12px; padding:6px 14px;">${event.risk_level} RISK</span>
-        </div>
-        <div class="modal-grid">
-          <div class="modal-item">
-            <div class="modal-label">Threat NORAD ID</div>
-            <div class="modal-val">${event.candidate_norad}</div>
-          </div>
-          <div class="modal-item">
-            <div class="modal-label">Time of Closest Approach (TCA)</div>
-            <div class="modal-val" style="font-size:13px;">${event.tca_utc}</div>
-          </div>
-          <div class="modal-item">
-            <div class="modal-label">Minimum Miss Distance</div>
-            <div class="modal-val" style="color:${event.risk_level === 'HIGH' ? 'var(--risk-high)' : event.risk_level === 'MEDIUM' ? 'var(--risk-medium)' : 'var(--accent)'}">${event.min_distance_km.toFixed(4)} km</div>
-          </div>
-          <div class="modal-item">
-            <div class="modal-label">Relative Velocity</div>
-            <div class="modal-val">${event.relative_velocity_kms.toFixed(4)} km/s</div>
-          </div>
-        </div>
-        <div style="background:rgba(0,229,255,0.05); padding:12px; border-radius:6px; border:1px solid var(--border-color); font-size:12px; color:var(--text-secondary);">
-          <strong style="color:var(--accent);">Orbital Threat Assessment:</strong>
-          ${event.risk_level === 'HIGH'
-          ? 'Critical proximity warning (< 10 km). Immediate orbital collision avoidance maneuver recommendation suggested.'
-          : event.risk_level === 'MEDIUM'
-            ? 'Medium risk conjunction detected (10-25 km). Maintain active tracking and telemetry monitoring.'
-            : 'Low risk conjunction within screening threshold (25-50 km). Monitoring active.'}
-        </div>`;
-
-      document.getElementById('eventModal').classList.add('visible');
-    }
-
-    function closeModal(e) {
-      document.getElementById('eventModal').classList.remove('visible');
-    }
-
-    // JSON / CSV Export Download
-    function downloadExport(type) {
-      if (!analysisResult) return;
-
-      let content = '';
-      let filename = `conjunction_report_${selectedNorad}.${type}`;
-      let mime = type === 'json' ? 'application/json' : 'text/csv';
-
-      if (type === 'json') {
-        content = JSON.stringify(analysisResult, null, 2);
-      } else {
-        const headers = ['input_norad', 'input_name', 'candidate_norad', 'candidate_name', 'tca_utc', 'min_distance_km', 'relative_velocity_kms', 'risk_level'];
-        const rows = analysisResult.events.map(e => [
-          analysisResult.input_norad,
-          analysisResult.input_name,
-          e.candidate_norad,
-          `"${e.candidate_name}"`,
-          e.tca_utc,
-          e.min_distance_km,
-          e.relative_velocity_kms,
-          e.risk_level
-        ].join(','));
-        content = [headers.join(','), ...rows].join('\n');
-      }
-
-      const blob = new Blob([content], { type: mime });
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(blob);
-      link.download = filename;
-      link.click();
-    }
-
-    // Initialize
-    (async function init() {
-      const inputEl = document.getElementById('searchInput');
-      const initialQuery = inputEl ? inputEl.value.trim() : '';
-      currentQuery = initialQuery;
-      if (initialQuery) {
-        onSearchInput(initialQuery);
-        handleSearchSubmit();
-      } else {
-        const data = await loadCatalog('', 200);
-        renderSatList(data.satellites, data.total_matches);
-      }
-    })();
-  </script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="{{ url_for('static', filename='js/core.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/globe.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/timeline.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/results.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/modal.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/main.js') }}"></script>
 </body>
 
 </html>

@@ -11,12 +11,15 @@ Supports:
 
 from __future__ import annotations
 
+import logging
 import math
 import ssl
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import List
+
+log = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Physical constants
@@ -32,25 +35,35 @@ CELESTRAK_ACTIVE_URL = (
 )
 
 
-def download_tle_catalog(output_path: str = "data/raw/active.tle") -> str:
-    """Downloads the latest active TLE catalog from CelesTrak,
-    bypassing local SSL inspection if needed."""
+def download_tle_catalog(output_path: str = "data/raw/active.tle", url: str = "") -> str:
+    """Download a TLE catalog (CelesTrak active by default) and replace
+    *output_path* atomically, only if the download parses."""
     Path(output_path).parent.mkdir(parents=True, exist_ok=True)
-    print("Downloading TLEs from CelesTrak...")
+    log.info("Downloading TLEs from %s", url or CELESTRAK_ACTIVE_URL)
 
-    ctx = ssl.create_default_context()
-    ctx.check_hostname = False
-    ctx.verify_mode = ssl.CERT_NONE
+    # Certificate verification stays on. If a corporate proxy intercepts TLS,
+    # point SSL_CERT_FILE at its CA bundle instead of disabling checks.
+    try:
+        import certifi
+        ctx = ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        ctx = ssl.create_default_context()
 
     req = urllib.request.Request(
-        CELESTRAK_ACTIVE_URL,
-        headers={"User-Agent": "Mozilla/5.0"},
+        url or CELESTRAK_ACTIVE_URL,
+        headers={"User-Agent": "ssa-collision-analyzer/1.0"},
     )
-    with urllib.request.urlopen(req, context=ctx) as response, \
-         open(output_path, "wb") as f:
-        f.write(response.read())
+    with urllib.request.urlopen(req, context=ctx, timeout=60) as response:
+        data = response.read()
 
-    print(f"Saved TLE catalog to {output_path}")
+    # Refuse to replace a good catalog with something that is not TLE text.
+    if not parse_tle_string(data.decode("utf-8", errors="ignore")):
+        raise ValueError("Downloaded data contains no valid TLE entries")
+
+    tmp = Path(output_path).with_suffix(".tmp")
+    tmp.write_bytes(data)
+    tmp.replace(output_path)
+    log.info("Saved TLE catalog to %s", output_path)
     return output_path
 
 
@@ -72,6 +85,40 @@ class SatRecord:
     semi_major_axis_km: float
     perigee_km: float
     apogee_km: float
+
+    @property
+    def epoch_jd(self) -> float:
+        """Full UTC Julian date of the TLE epoch."""
+        return _epoch_jd(self.epoch_year, self.epoch_day)
+
+    @property
+    def object_type(self) -> str:
+        """PAYLOAD, ROCKET_BODY, DEBRIS or UNKNOWN, inferred from the name."""
+        return classify_object_type(self.name)
+
+
+def classify_object_type(name: str) -> str:
+    n = f" {name.upper().strip()} "
+    if " DEB" in n or "DEBRIS" in n:
+        return "DEBRIS"
+    if " R/B" in n or "ROCKET BODY" in n:
+        return "ROCKET_BODY"
+    if n.strip().startswith("NORAD-") or n.strip().startswith("OBJECT "):
+        return "UNKNOWN"
+    return "PAYLOAD"
+
+
+def _epoch_jd(epoch_year: int, epoch_day: float) -> float:
+    return _jd_jan1(epoch_year) + epoch_day - 1.0
+
+
+def _jd_jan1(year: int) -> float:
+    """Julian date of 1 January 00:00 UTC of *year* (Gregorian)."""
+    a = (14 - 1) // 12
+    y = year + 4800 - a
+    m = 1 + 12 * a - 3
+    jdn = 1 + (153 * m + 2) // 5 + 365 * y + y // 4 - y // 100 + y // 400 - 32045
+    return jdn - 0.5
 
 
 # ---------------------------------------------------------------------------
@@ -154,46 +201,38 @@ def _detect_format(lines: List[str]) -> str:
 # Catalog parser (public API)
 # ---------------------------------------------------------------------------
 def parse_tle_lines(lines: List[str]) -> List[SatRecord]:
-    """Parse a list of non-empty TLE lines into SatRecord objects."""
-    lines = [ln.strip() for ln in lines if ln.strip()]
+    """Parse a list of non-empty TLE lines into SatRecord objects.
+
+    The parser accepts clean 2LE/3LE files and pasted text that may contain
+    surrounding labels, markdown fences, or notes. It scans for valid line-1
+    and line-2 pairs and uses the nearest preceding non-TLE line as the name.
+    """
+    lines = [ln.strip().strip("\ufeff") for ln in lines if ln.strip()]
     if not lines:
         return []
 
-    fmt = _detect_format(lines)
     satellites: List[SatRecord] = []
 
-    if fmt in ("3le_spacetrack", "3le_celestrak"):
-        i = 0
-        while i < len(lines):
-            if i + 2 >= len(lines):
-                break
-            name_raw = lines[i]
-            line1 = lines[i + 1]
-            line2 = lines[i + 2]
+    i = 0
+    while i + 1 < len(lines):
+        line1 = lines[i]
+        line2 = lines[i + 1]
 
-            if not line1.startswith("1 ") or not line2.startswith("2 "):
-                i += 1
-                continue
+        if line1.startswith("1 ") and line2.startswith("2 "):
+            name = ""
+            if i > 0:
+                previous = lines[i - 1]
+                if not previous.startswith(("1 ", "2 ", "```")):
+                    name = previous[2:].strip() if previous.startswith("0 ") else previous
 
-            if name_raw.startswith("0 "):
-                name = name_raw[2:].strip()
-            else:
-                name = name_raw.strip()
-
-            satellites.append(_parse_tle_pair(name, line1, line2))
-            i += 3
-    else:
-        i = 0
-        while i + 1 < len(lines):
-            line1 = lines[i]
-            line2 = lines[i + 1]
-            if line1.startswith("1 ") and line2.startswith("2 "):
+            if not name:
                 norad_id = _decode_alpha5(line1[2:7])
                 name = f"NORAD-{norad_id}"
-                satellites.append(_parse_tle_pair(name, line1, line2))
-                i += 2
-            else:
-                i += 1
+
+            satellites.append(_parse_tle_pair(name, line1, line2))
+            i += 2
+        else:
+            i += 1
 
     return satellites
 
@@ -216,7 +255,6 @@ def load_input_satellite(filepath: str) -> SatRecord:
     records = parse_tle_catalog(filepath)
     if not records:
         raise ValueError(f"No valid TLE entry found in {filepath}")
-    return records[0]
     return records[0]
 
 

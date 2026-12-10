@@ -12,6 +12,8 @@ Optional overrides:
   --hours        Propagation window (hours, default from config)
   --margin       Altitude margin for broad-phase filter (km)
   --threshold    Miss-distance screening threshold for narrow-phase (km)
+  --step         Coarse grid step (s)
+  --start        auto | now | catalog_epoch
   --output-json  Path to save JSON report
   --output-csv   Path to save CSV report
 """
@@ -19,6 +21,7 @@ Optional overrides:
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 import sys
 import time
@@ -29,16 +32,16 @@ if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
 from src.ingest import load_input_satellite, parse_tle_catalog
-from src.propagate import build_time_array
-from src.risk import classify_risk, export_csv, export_json
-from src.screening import apogee_perigee_filter, vector_conjunction_screen
-from src.utils import get_timescale, load_settings
+from src.pipeline import run_analysis
+from src.risk import LEVELS, export_csv, export_json
+from src.utils import load_settings
 
 
 # ---------------------------------------------------------------------------
 # Pretty-print helpers
 # ---------------------------------------------------------------------------
-_DIVIDER = "=" * 72
+_DIVIDER = "=" * 96
+
 
 def _banner(title: str) -> None:
     print(f"\n{_DIVIDER}")
@@ -46,160 +49,92 @@ def _banner(title: str) -> None:
     print(_DIVIDER)
 
 
-def _print_summary_table(classified: list) -> None:
-    """Print a compact results table to stdout."""
+def _print_summary_table(classified: list, limit: int = 50) -> None:
     if not classified:
         print("  (no conjunction events found)")
         return
-
-    # Header
     print(
-        f"  {'NORAD':>7}  {'Name':<24} {'TCA (UTC)':<22} "
-        f"{'Dist (km)':>10} {'Vrel (km/s)':>12} {'Risk':>6}"
+        f"  {'Risk':<10} {'NORAD':>7}  {'Name':<24} {'TCA (UTC)':<25} "
+        f"{'Dist km':>9} {'Radial':>8} {'Vrel':>7} {'Pc':>9}"
     )
-    print("  " + "-" * 90)
-
-    for rec in classified:
+    print("  " + "-" * 104)
+    for rec in classified[:limit]:
         print(
-            f"  {rec['candidate_norad']:>7}  {rec['candidate_name']:<24} "
-            f"{rec['tca_utc']:<22} {rec['min_distance_km']:>10.4f} "
-            f"{rec['relative_velocity_kms']:>12.4f} {rec['risk_level']:>6}"
+            f"  {rec['risk_level']:<10} {rec['candidate_norad']:>7}  "
+            f"{rec['candidate_name'][:24]:<24} {rec['tca_utc']:<25} "
+            f"{rec['min_distance_km']:>9.3f} {rec['radial_km']:>8.3f} "
+            f"{rec['relative_velocity_kms']:>7.3f} {rec['pc']:>9.1e}"
         )
+    if len(classified) > limit:
+        print(f"  ... {len(classified) - limit} more in the exported files")
 
 
 # ---------------------------------------------------------------------------
-# Main pipeline
+# Main
 # ---------------------------------------------------------------------------
 def main(argv=None):
-    parser = argparse.ArgumentParser(
-        description="Satellite Collision Risk Analyzer",
-    )
-    parser.add_argument(
-        "--input-tle", required=True,
-        help="Path to the input satellite TLE file (single satellite).",
-    )
-    parser.add_argument(
-        "--catalog-tle", required=True,
-        help="Path to the catalog TLE file (e.g. data/raw/3le.txt).",
-    )
-    parser.add_argument("--config", default="config/settings.yaml",
-                        help="Path to settings YAML.")
-    parser.add_argument("--hours", type=float, default=None,
-                        help="Propagation forecast window in hours.")
-    parser.add_argument("--margin", type=float, default=None,
-                        help="Altitude margin in km for broad-phase filter.")
-    parser.add_argument("--threshold", type=float, default=None,
-                        help="Miss distance risk threshold in km.")
-    parser.add_argument("--output-json", default=None,
-                        help="Path to save JSON report.")
-    parser.add_argument("--output-csv", default=None,
-                        help="Path to save CSV report.")
-
+    parser = argparse.ArgumentParser(description="Satellite Collision Risk Analyzer")
+    parser.add_argument("--input-tle", required=True,
+                        help="Path to the input satellite TLE file (single satellite).")
+    parser.add_argument("--catalog-tle", required=True,
+                        help="Path to the catalog TLE file (e.g. data/raw/3le.txt).")
+    parser.add_argument("--config", default="config/settings.yaml", help="Path to settings YAML.")
+    parser.add_argument("--hours", type=float, default=None, help="Forecast window (hours).")
+    parser.add_argument("--step", type=float, default=None, help="Coarse grid step (seconds).")
+    parser.add_argument("--margin", type=float, default=None, help="Broad-phase altitude margin (km).")
+    parser.add_argument("--threshold", type=float, default=None, help="Reporting threshold (km).")
+    parser.add_argument("--start", choices=["auto", "now", "catalog_epoch"], default=None,
+                        help="Where the forecast window starts.")
+    parser.add_argument("--output-json", default=None, help="Path to save JSON report.")
+    parser.add_argument("--output-csv", default=None, help="Path to save CSV report.")
+    parser.add_argument("-v", "--verbose", action="store_true", help="Debug logging.")
     args = parser.parse_args(argv)
 
-    # ------------------------------------------------------------------
-    # 0. Load configuration
-    # ------------------------------------------------------------------
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
+                        format="  %(levelname)s %(name)s: %(message)s")
+
     cfg = load_settings(args.config)
-    scr = cfg["screening"]
-    prop = cfg["propagation"]
     out = cfg["output"]
+    overrides = {
+        "forecast_hours": args.hours,
+        "time_step_seconds": args.step,
+        "altitude_margin_km": args.margin,
+        "miss_distance_threshold_km": args.threshold,
+        "start": args.start,
+    }
 
-    margin_km    = args.margin     or scr["altitude_margin_km"]
-    threshold_km = args.threshold  or scr["miss_distance_threshold_km"]
-    hours        = args.hours      or prop["forecast_hours"]
-    step_sec     = prop["time_step_seconds"]
-    json_path    = args.output_json or out["default_json_path"]
-    csv_path     = args.output_csv  or out["default_csv_path"]
-
-    # ------------------------------------------------------------------
-    # 1. Parse input satellite
-    # ------------------------------------------------------------------
-    _banner("STEP 1 — Loading input satellite")
+    _banner("Input satellite")
     input_sat = load_input_satellite(args.input_tle)
-    print(f"  Name      : {input_sat.name}")
-    print(f"  NORAD ID  : {input_sat.norad_id}")
-    print(f"  Perigee   : {input_sat.perigee_km:.2f} km")
-    print(f"  Apogee    : {input_sat.apogee_km:.2f} km")
-    print(f"  Incl.     : {input_sat.inclination_deg:.4f}°")
-    print(f"  Ecc.      : {input_sat.eccentricity:.7f}")
-    print(f"  Mean Mot. : {input_sat.mean_motion_revday:.8f} rev/day")
+    print(f"  {input_sat.name} (NORAD {input_sat.norad_id}), "
+          f"{input_sat.perigee_km:.1f} x {input_sat.apogee_km:.1f} km, "
+          f"i={input_sat.inclination_deg:.2f} deg")
 
-    # ------------------------------------------------------------------
-    # 2. Parse catalog
-    # ------------------------------------------------------------------
-    _banner("STEP 2 — Parsing satellite catalog")
+    _banner("Catalog")
     t0 = time.perf_counter()
     catalog = parse_tle_catalog(args.catalog_tle)
-    t_parse = time.perf_counter() - t0
-    print(f"  Loaded {len(catalog)} satellites in {t_parse:.3f}s")
+    print(f"  Loaded {len(catalog)} objects in {time.perf_counter() - t0:.2f}s")
 
-    # ------------------------------------------------------------------
-    # 3. Broad-phase altitude screening
-    # ------------------------------------------------------------------
-    _banner("STEP 3 — Broad-phase altitude screening")
-    t0 = time.perf_counter()
-    candidates = apogee_perigee_filter(input_sat, catalog, margin_km)
-    t_broad = time.perf_counter() - t0
-    eliminated = len(catalog) - len(candidates)
-    pct = eliminated / max(len(catalog), 1) * 100
-    print(f"  Margin         : ±{margin_km} km")
-    print(f"  Catalog size   : {len(catalog)}")
-    print(f"  Eliminated     : {eliminated} ({pct:.1f}%)")
-    print(f"  Candidates     : {len(candidates)}")
-    print(f"  Time           : {t_broad*1000:.1f} ms")
+    _banner("Screening")
+    result = run_analysis(input_sat, catalog, cfg, overrides, catalog_label=args.catalog_tle)
+    print(f"  Window       : {result['window_start_utc']} + {result['forecast_hours']:g} h "
+          f"@ {result['time_step_seconds']:g} s (refined to ms)")
+    print(f"  Broad phase  : {result['broad_phase_candidates']} candidates "
+          f"({result['eliminated_pct']}% eliminated)")
+    print(f"  Events       : {result['total_events']} under {result['threshold_km']:g} km "
+          f"in {result['elapsed_seconds']}s")
+    for lvl in LEVELS:
+        print(f"    {lvl:<10} {result[lvl.lower()]}")
+    for note in result["notes"]:
+        print(f"  NOTE: {note}")
 
-    # ------------------------------------------------------------------
-    # 4. Narrow-phase vector distance screening
-    # ------------------------------------------------------------------
-    _banner("STEP 4 — Narrow-phase SGP4 vector screening")
-    ts = get_timescale()
-    print(f"  Forecast       : {hours} hours @ {step_sec}s steps")
-    print(f"  Threshold      : {threshold_km} km")
-    print(f"  Candidates in  : {len(candidates)}")
+    _banner("Export")
+    classified = result["events"]
+    print(f"  JSON => {export_json(classified, input_sat, args.output_json or out['default_json_path'])}")
+    print(f"  CSV  => {export_csv(classified, input_sat, args.output_csv or out['default_csv_path'])}")
 
-    t0 = time.perf_counter()
-    events = vector_conjunction_screen(
-        input_sat, candidates, ts,
-        forecast_hours=hours,
-        step_seconds=step_sec,
-        threshold_km=threshold_km,
-    )
-    t_narrow = time.perf_counter() - t0
-    print(f"  Events found   : {len(events)}")
-    print(f"  Time           : {t_narrow:.2f}s")
-
-    # ------------------------------------------------------------------
-    # 5. Risk classification
-    # ------------------------------------------------------------------
-    _banner("STEP 5 — Risk classification")
-    classified = classify_risk(events, cfg)
-
-    high   = sum(1 for r in classified if r["risk_level"] == "HIGH")
-    medium = sum(1 for r in classified if r["risk_level"] == "MEDIUM")
-    low    = sum(1 for r in classified if r["risk_level"] == "LOW")
-    print(f"  HIGH   : {high}")
-    print(f"  MEDIUM : {medium}")
-    print(f"  LOW    : {low}")
-
-    # ------------------------------------------------------------------
-    # 6. Export
-    # ------------------------------------------------------------------
-    _banner("STEP 6 — Exporting results")
-    jp = export_json(classified, input_sat, json_path)
-    cp = export_csv(classified, input_sat, csv_path)
-    print(f"  JSON => {jp}")
-    print(f"  CSV  => {cp}")
-
-    # ------------------------------------------------------------------
-    # 7. Summary table
-    # ------------------------------------------------------------------
-    _banner("CONJUNCTION SUMMARY")
+    _banner("Conjunction summary (most severe first)")
     _print_summary_table(classified)
-
-    print(f"\n{_DIVIDER}")
-    print("  Analysis complete.")
-    print(_DIVIDER)
+    print(f"\n{_DIVIDER}\n  Analysis complete.\n{_DIVIDER}")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,113 @@
+import pytest
+
+from tests.conftest import needs_catalog
+
+pytestmark = needs_catalog
+
+TLE = """0 STARLINK-32648
+1 62301U 24239A   26221.63251098  .00008157  00000-0  25227-3 0  9991
+2 62301  53.1592 189.0689 0001711  91.9214 268.1984 15.34404431 93005"""
+
+
+@pytest.fixture(scope="module")
+def client():
+    from web.server import app
+    return app.test_client()
+
+
+def test_catalog_status(client):
+    s = client.get("/api/catalog/status").get_json()
+    assert s["object_count"] > 1000
+    assert {"median_epoch_utc", "forecast_start_utc", "object_types"} <= s.keys()
+
+
+def test_search(client):
+    data = client.get("/api/catalog?q=62301&limit=5").get_json()
+    assert data["satellites"][0]["norad_id"] == 62301
+
+
+def test_unknown_satellite(client):
+    assert client.get("/api/satellite/1").status_code == 404
+    assert client.post("/api/analyze/1").status_code == 404
+
+
+def test_analyze_sync_and_job_lookup(client):
+    r = client.post("/api/analyze/62301?sync=1", json={"settings": {"forecast_hours": 2}})
+    job = r.get_json()
+    assert r.status_code == 200 and job["status"] == "done"
+    res = job["result"]
+    assert res["forecast_hours"] == 2
+    assert sum(res[k] for k in ("critical", "high", "medium", "low", "negligible")) == res["total_events"]
+    again = client.get(f"/api/jobs/{job['job_id']}").get_json()
+    assert again["status"] == "done"
+    # identical request is served from cache
+    cached = client.post("/api/analyze/62301", json={"settings": {"forecast_hours": 2}}).get_json()
+    assert cached["cached"] is True
+
+
+def test_settings_validation(client):
+    r = client.post("/api/analyze/62301", json={"settings": {"forecast_hours": 999}})
+    assert r.status_code == 400
+
+
+def test_custom_tle_and_upload_limit(client):
+    r = client.post("/api/custom_tle", json={"tle_text": TLE})
+    assert r.get_json()["norad_id"] == 62301
+    assert client.post("/api/custom_tle", json={"tle_text": "nonsense"}).status_code == 400
+    big = client.post("/api/custom_tle", data={"tle_text": "x" * 400_000})
+    assert big.status_code == 413
+
+
+def test_encounter_and_track(client):
+    t = client.get("/api/encounter/62301/60372?tca=2026-08-10T02:44:25.067Z").get_json()
+    assert min(t["distance_km"]) == pytest.approx(3.238, abs=0.01)
+    track = client.get("/api/satellite/62301/track").get_json()
+    assert track["frame"] == "ECEF"
+    assert len(track["inertial_ecef_km"]) > 100
+    assert len(track["ground_ecef_km"]) == len(track["ground_t_unix"]) > 100
+    assert client.get("/api/encounter/62301/60372?tca=bad").status_code == 400
+
+
+def test_no_wildcard_cors(client):
+    r = client.get("/api/catalog/status", headers={"Origin": "https://evil.example"})
+    assert "Access-Control-Allow-Origin" not in r.headers
+
+
+def test_satellite_state(client):
+    s = client.get("/api/satellite/62301/state").get_json()
+    assert 300 < s["alt_km"] < 600
+    assert 7.0 < s["speed_kms"] < 8.0
+    assert -90 <= s["lat_deg"] <= 90 and -180 <= s["lon_deg"] <= 180
+    assert client.get("/api/satellite/1/state").status_code == 404
+
+
+def test_catalog_type_filter(client):
+    data = client.get("/api/catalog?type=DEBRIS&limit=20").get_json()
+    assert data["satellites"] and all(s["object_type"] == "DEBRIS" for s in data["satellites"])
+
+
+def test_positions_binary_matches_index(client):
+    import numpy as np
+
+    idx = client.get("/api/catalog/index").get_json()
+    assert len(idx["norad_ids"]) == len(idx["types"]) == idx["count"]
+    r = client.get("/api/positions.bin")
+    assert r.status_code == 200
+    assert r.headers["X-Catalog-Version"] == idx["version"]
+    arr = np.frombuffer(r.data, dtype="<f4").reshape(-1, 6)
+    assert arr.shape[0] == idx["count"]
+    valid = ~np.isnan(arr[:, 0])
+    assert int(r.headers["X-Valid"]) == valid.sum() > 0.9 * idx["count"]
+    radius = np.linalg.norm(arr[valid, :3], axis=1)
+    assert radius.min() > 6378 * 0.95
+
+    # The binary snapshot agrees with the per-object state endpoint
+    t = float(r.headers["X-Time-Unix"])
+    i = idx["norad_ids"].index(62301)
+    state = client.get(f"/api/satellite/62301/state?t={t}").get_json()
+    assert np.allclose(arr[i, :3], state["ecef_km"], atol=0.05)
+
+
+def test_catalog_reload(client):
+    s = client.post("/api/catalog/reload").get_json()
+    assert s["object_count"] > 1000

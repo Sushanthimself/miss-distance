@@ -1,0 +1,150 @@
+# Kessler Lookout: Satellite Collision Risk Analyzer
+
+*Named after the Kessler syndrome: Donald Kessler's 1978 warning that collisions in low Earth orbit could cascade, each one making debris for the next. This project keeps a lookout for the close calls.*
+
+This tool screens one satellite against a TLE catalog and finds every close approach in a forecast window. It ranks each approach on a five-level composite risk scale and shows the encounter in a web dashboard.
+
+> **Limitation.** Predictions come from public TLEs and SGP4, and use an *assumed* covariance. Treat the results as situational awareness and a way to rank events. They are **not** for operational manoeuvre decisions.
+
+![Dashboard with STARLINK-32648 selected: catalog list, globe of 31,769 tracked objects, orbit and live object details](docs/screenshots/overview.png)
+
+## How it works
+
+1. **Broad phase.** A vectorised apogee/perigee overlap filter removes objects whose altitude bands can never meet (about 65% of the catalog for a Starlink satellite).
+2. **Narrow phase.** All remaining candidates are propagated together with `sgp4.api.SatrecArray` on a coarse UTC grid. Every local minimum of separation is found (where `r·v` changes sign), and an interval is kept when a conservative lower bound on its distance (`d − |v|·Δt/2 − ½·a·(Δt/2)²`) is under the threshold. Each kept interval is refined by bisection to a TCA accurate to 1 ms.
+3. **Encounter geometry.** For each event the tool computes:
+   - the miss vector in the primary satellite's radial / in-track / cross-track frame;
+   - the relative speed;
+   - the age of each object's TLE at TCA;
+   - an estimated **Pc** (2-D Foster/Chan). Pc uses a covariance that grows with TLE age (`config/settings.yaml → covariance`).
+4. **Classification** (`src/risk.py`):
+
+| Level | Rule (either one) |
+|---|---|
+| CRITICAL | Pc ≥ 1e-4 or miss < 1 km |
+| HIGH | Pc ≥ 1e-5 or miss < 5 km |
+| MEDIUM | Pc ≥ 1e-7 or miss < 15 km |
+| LOW | miss < 30 km |
+| NEGLIGIBLE | anything else under the screening threshold |
+
+Two modifiers adjust the level:
+- **Promotion.** Raised one level when the radial gap is under 0.5 km and TCA is less than 12 h away.
+- **Demotion.** Lowered one level (never below LOW) when a TLE is more than 7 days old at TCA. These events are flagged low confidence.
+
+Every event also carries a 0–100 score and the list of reasons behind its level.
+
+If the catalog is older than 3 days, the forecast window starts at the catalog's median epoch instead of now (`propagation.start: auto`). The UI says so whenever this happens.
+
+## Dashboard
+
+- **Header and KPIs.** Catalog source and age, the number of objects with a valid position at the displayed time, and when that position snapshot was taken.
+- **Object catalog.** Search by name or NORAD ID and filter by payload, debris or rocket body. The Conjunctions tab lists the last analysis by risk level; clicking an event replays the close approach on the globe.
+- **Globe.** Every catalog object is drawn as a dot coloured by type. The browser fetches a position snapshot every 5 minutes of displayed time and interpolates between snapshots, so the cloud moves smoothly. Click a dot to select it. The selected object shows its orbit (fixed in space) or its Earth-relative path.
+- **Timeline.** Play, pause, change speed or drag through the forecast window. Medium and higher conjunctions are marked on the slider.
+- **Object details.** Live altitude, speed and sub-point; orbital elements and their age at the displayed time; risk analysis with settings.
+
+The Earth texture is loaded from the unpkg CDN; without it the globe falls back to a plain colour.
+
+**Close-approach replay.** Run an analysis, then click an event: the globe jumps to the encounter and plays both objects through it, and the timeline marks every MEDIUM-or-higher event.
+
+![Conjunctions tab with a 3.24 km HIGH-risk approach replayed on the globe](docs/screenshots/conjunctions.png)
+
+**Event detail.** Score and reasons, the miss vector in the primary's radial / in-track / cross-track frame, separation over ±30 min on a log scale, and a 3D view you can scrub.
+
+![Event detail window for STARLINK-32648 vs STARLINK-32268](docs/screenshots/event-detail.png)
+
+**Full report.** Sortable and filterable by level, type, name or NORAD ID, with JSON and CSV export.
+
+![Conjunction risk report table](docs/screenshots/report.png)
+
+## Run
+
+```bash
+git clone https://github.com/Sushanthimself/miss-distance.git && cd miss-distance
+```
+
+```bash
+python -m venv .venv
+```
+
+```bash
+.venv/bin/pip install -r requirements-dev.txt
+```
+
+Web dashboard (http://127.0.0.1:5000):
+
+```bash
+.venv/bin/python web/server.py
+```
+
+Command line:
+
+```bash
+.venv/bin/python scripts/run_analyzer.py --input-tle data/raw/input_sat.tle --catalog-tle data/raw/3le.txt
+```
+
+Tests:
+
+```bash
+.venv/bin/python -m pytest -q
+```
+
+Docker:
+
+```bash
+docker build -t kessler-lookout . && docker run -p 5000:5000 kessler-lookout
+```
+
+Environment variables:
+- `PORT`: the port to listen on.
+- `SSA_HOST`: the bind address. The default is `127.0.0.1`; set `0.0.0.0` to serve your LAN.
+- `SSA_ALLOWED_ORIGINS`: a comma-separated CORS allow-list. Leave it empty for same-origin only.
+
+## API
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/catalog?q=&limit=&type=` | Search by name or NORAD ID; `type` is PAYLOAD, DEBRIS, ROCKET_BODY or UNKNOWN |
+| GET | `/api/catalog/status` | Catalog size, TLE epochs and age, object types, forecast start |
+| GET | `/api/config` | Default settings, limits and thresholds |
+| GET | `/api/satellite/<id>` | Satellite metadata and orbital elements |
+| GET | `/api/satellite/<id>/track?t=` | Orbit ring and Earth-relative path around time `t` (Unix seconds), in Earth-fixed km |
+| GET | `/api/satellite/<id>/state?t=` | Earth-fixed position, latitude/longitude/altitude and speed at `t` |
+| GET | `/api/catalog/index` | NORAD IDs and object types, in the same order as `positions.bin` |
+| GET | `/api/positions.bin?t=` | Every object's Earth-fixed position and velocity at `t`: little-endian float32, 6 values per object, NaN where SGP4 fails |
+| POST | `/api/catalog/reload` | Re-read the catalog file from disk |
+| POST | `/api/analyze/<id>` | Start an analysis (`{"settings": {...}}`). Returns a job; add `?sync=1` to wait for it |
+| POST | `/api/analyze_tle` | Import a pasted TLE and start an analysis |
+| GET | `/api/jobs/<job_id>` | Status, stage, progress and result |
+| GET | `/api/encounter/<id>/<id>?tca=` | Both tracks (inertial and Earth-fixed) and the separation within ±30 min of TCA |
+
+Results are cached for 10 minutes. The cache key is the TLE, the catalog checksum and the settings.
+
+## Configuration
+
+Everything lives in `config/settings.yaml`:
+- the catalog path and optional CelesTrak auto-refresh (off by default, at most every 2 h);
+- screening thresholds;
+- window and step;
+- risk thresholds and modifiers;
+- covariance assumptions.
+
+## Layout
+
+```
+src/ingest.py            TLE parsing (2LE/3LE, alpha-5), object type, epochs, CelesTrak download
+src/propagate.py         UTC grids, vectorised SGP4
+src/conjunction_math.py  bracket detection, TCA refinement, RTN, Pc
+src/screening.py         broad + narrow phase, encounter tracks
+src/risk.py              five-level classification, JSON/CSV export
+src/pipeline.py          shared analysis used by the CLI and the server
+web/server.py            Flask API with background jobs
+web/static/css/app.css   dashboard theme
+web/static/js/           core (catalog, details), globe (Three.js views), timeline (clock,
+                         positions, overlays), results (analysis, conjunctions, report), modal
+tests/                   pytest suite
+```
+
+## License
+
+MIT. See [LICENSE](LICENSE).
