@@ -70,6 +70,10 @@ The Earth texture is loaded from the unpkg CDN; without it the globe falls back 
 
 ![Conjunction risk report table](docs/screenshots/report.png)
 
+**Constellations.** Picking Starlink highlights its 10,915 satellites, filters the list to them and breaks them down into orbital shells.
+
+![Starlink constellation highlighted on the globe, with operator, altitude and orbital shells](docs/screenshots/constellations.png)
+
 **Re-entry watch.** Objects about to fall back are coloured by urgency on the globe. Selecting one shows its predicted re-entry, window and decay curve; the ▼ marks on the timeline are re-entries inside the forecast window.
 
 ![Re-entry watch: STARLINK-2019 predicted to re-enter in about 6 hours, with its decay curve and window](docs/screenshots/reentry.png)
