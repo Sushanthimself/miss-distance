@@ -44,6 +44,10 @@ class EarthView {
     this.frameHooks = [];
     this.onPick = null;
     this._tween = null;
+    this.dotMap = dotTexture(true);
+    this.hl = null;             // highlighted subset (a constellation), drawn on top of the dimmed cloud
+    this.hlIdx = null;          // catalog indices of the highlighted objects
+    this._focus = false;
 
     // Lighting: soft headlight so the whole visible disc is readable
     this.scene.add(new THREE.AmbientLight(0xffffff, 0.72));
@@ -118,6 +122,7 @@ class EarthView {
 
   // types: string of P/D/R/U, one per object
   setObjects(types) {
+    this.setHighlight(null);
     if (this.points) { this.scene.remove(this.points); this.points.geometry.dispose(); }
     this.count = types.length;
     const pos = new Float32Array(this.count * 3);
@@ -132,20 +137,70 @@ class EarthView {
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 20);
     this.points = new THREE.Points(g, new THREE.PointsMaterial({
-      size: 3.8 * this.dpr, sizeAttenuation: false, vertexColors: true, map: dotTexture(true),
-      transparent: true, alphaTest: 0.2, depthWrite: false,
+      size: 3.8 * this.dpr, sizeAttenuation: false, vertexColors: true, map: this.dotMap,
+      // low alpha cut-off so the cloud still shows when faded behind a highlighted constellation
+      transparent: true, alphaTest: 0.01, depthWrite: false,
     }));
     this.scene.add(this.points);
     this.positions = pos;
+    this._applyOpacity();
+  }
+
+  // Draw only these catalog indices at full strength and fade the rest (null clears it)
+  setHighlight(indices) {
+    if (this.hl) {
+      this.scene.remove(this.hl);
+      this.hl.geometry.dispose();
+      this.hl.material.dispose();
+      this.hl = this.hlIdx = null;
+    }
+    if (indices && indices.length && this.points) {
+      const n = indices.length;
+      const col = new Float32Array(n * 3);
+      const src = this.points.geometry.attributes.color.array;
+      for (let k = 0; k < n; k++) {
+        const i = indices[k] * 3;
+        col[k * 3] = src[i]; col[k * 3 + 1] = src[i + 1]; col[k * 3 + 2] = src[i + 2];
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 20);
+      this.hl = new THREE.Points(g, new THREE.PointsMaterial({
+        size: 4.6 * this.dpr, sizeAttenuation: false, vertexColors: true, map: this.dotMap,
+        transparent: true, alphaTest: 0.2, depthWrite: false,
+      }));
+      this.hl.renderOrder = 3;
+      this.hlIdx = indices;
+      this.scene.add(this.hl);
+      this._copyHighlight();
+    }
+    this._applyOpacity();
+  }
+
+  _copyHighlight() {
+    if (!this.hl) return;
+    const out = this.hl.geometry.attributes.position.array, src = this.positions, idx = this.hlIdx;
+    for (let k = 0; k < idx.length; k++) {
+      const i = idx[k] * 3;
+      out[k * 3] = src[i]; out[k * 3 + 1] = src[i + 1]; out[k * 3 + 2] = src[i + 2];
+    }
+    this.hl.geometry.attributes.position.needsUpdate = true;
+  }
+
+  _applyOpacity() {
+    if (this.points) this.points.material.opacity = this.hl ? 0.16 : (this._focus ? 0.45 : 1.0);
   }
 
   // Fade the cloud while something is selected so its path stands out
   setFocusMode(on) {
-    if (this.points) this.points.material.opacity = on ? 0.45 : 1.0;
+    this._focus = on;
+    this._applyOpacity();
   }
 
   positionsUpdated() {
     if (this.points) this.points.geometry.attributes.position.needsUpdate = true;
+    this._copyHighlight();
   }
 
   setLine(line, points) {
@@ -245,10 +300,12 @@ class EarthView {
     ray.setFromCamera(ndc, this.camera);
     ray.params.Points.threshold = 0.012 * this.camDist / 3;
     const tEarth = this._earthHit(ray.ray.origin, ray.ray.direction);
-    const hits = ray.intersectObject(this.points).filter((h) => h.distance < tEarth + 1e-3);
+    // With a constellation highlighted, only its members can be picked
+    const target = this.hl || this.points;
+    const hits = ray.intersectObject(target).filter((h) => h.distance < tEarth + 1e-3);
     if (!hits.length) return null;
     hits.sort((a, b) => a.distanceToRay - b.distanceToRay);
-    return hits[0].index;
+    return this.hl ? this.hlIdx[hits[0].index] : hits[0].index;
   }
 
   // Place an HTML label above a scene point (hidden when behind Earth)

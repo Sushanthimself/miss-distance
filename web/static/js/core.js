@@ -8,6 +8,7 @@ let catalogStatus = null;
 
 let currentQuery = '';
 let currentType = 'ALL';
+let currentConstellation = '';
 let displayLimit = 200;
 let listTotal = 0;
 let listLoading = false;
@@ -111,6 +112,7 @@ async function refreshData() {
     catalogStatus = await fetchJSON('/api/catalog/reload', { method: 'POST' });
     await loadCatalogStatus();
     await reloadPositions();
+    await loadConstellations();
     await reloadList();
   } catch (e) {
     alert('Refresh failed: ' + e.message);
@@ -122,17 +124,18 @@ async function refreshData() {
 // ---------------------------------------------------------------------------
 // Catalog list
 // ---------------------------------------------------------------------------
-async function loadCatalog(query = '', limit = 200, type = 'ALL') {
+async function loadCatalog(query = '', limit = 200, type = 'ALL', constellation = '') {
   const params = new URLSearchParams({ limit });
   if (query) params.set('q', query);
   if (type && type !== 'ALL') params.set('type', type);
+  if (constellation) params.set('constellation', constellation);
   return fetchJSON(`/api/catalog?${params}`);
 }
 
 async function reloadList() {
   listLoading = true;
   try {
-    const data = await loadCatalog(currentQuery, displayLimit, currentType);
+    const data = await loadCatalog(currentQuery, displayLimit, currentType, currentConstellation);
     listTotal = data.total_matches;
     renderSatList(data.satellites, data.total_matches, data.total_catalog);
   } catch (e) {
@@ -231,7 +234,7 @@ function clearSelection() {
   selectedSatData = null;
   document.querySelectorAll('#satList .obj-item.active').forEach((el) => el.classList.remove('active'));
   $('details').hidden = true;
-  $('detailsEmpty').hidden = false;
+  renderRightPanel();
   if (typeof onSelectionChanged === 'function') onSelectionChanged(null);
 }
 
@@ -241,7 +244,9 @@ function kvRows(rows) {
 
 function renderDetails(sat) {
   $('detailsEmpty').hidden = true;
+  $('constSummary').hidden = true;
   $('details').hidden = false;
+  setText('rightTitle', 'Object details');
   const badge = $('dType');
   badge.textContent = typeLabel(sat.object_type).toUpperCase();
   badge.className = `type-badge ${sat.object_type}`;
@@ -252,6 +257,9 @@ function renderDetails(sat) {
     ['NORAD', sat.norad_id],
     ['Int. designator', sat.intl_designator || '—'],
     ['Type', typeLabel(sat.object_type)],
+    ['Constellation', sat.constellation
+      ? `<button class="link" type="button" onclick="setConstellation('${sat.constellation}')" title="Show every ${escapeHtml(sat.constellation_label)} satellite">${escapeHtml(sat.constellation_label)} ›</button>`
+      : '—'],
     ['Altitude', '—', 'dAlt'],
     ['Speed', '—', 'dSpeed'],
     ['Sub-point', '—', 'dSubpoint'],

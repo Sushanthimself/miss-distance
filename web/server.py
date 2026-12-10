@@ -34,6 +34,9 @@ import numpy as np
 from flask import Flask, Response, jsonify, render_template, request
 from sgp4.api import SatrecArray
 
+from src.constellations import BY_KEY as CONSTELLATION_BY_KEY
+from src.constellations import CONSTELLATIONS, constellation_of, group_members
+from src.constellations import summarize as summarize_constellation
 from src.ingest import SatRecord, download_tle_catalog, parse_tle_catalog, parse_tle_string
 from src.pipeline import effective_params, run_analysis
 from src.propagate import (
@@ -69,6 +72,8 @@ _ALLOWED_ORIGINS = {o.strip() for o in os.environ.get("SSA_ALLOWED_ORIGINS", "")
 CATALOG: list[SatRecord] = []
 CATALOG_INDEX: dict[int, SatRecord] = {}   # norad_id -> SatRecord
 CUSTOM_SATS: dict[int, SatRecord] = {}     # norad_id -> SatRecord for user-input TLEs
+CATALOG_SORTED: list[SatRecord] = []      # catalog in natural name order (STARLINK-2 before STARLINK-10)
+CONSTELLATION_MEMBERS: dict[str, list[SatRecord]] = {}   # key -> members, natural name order
 CONFIG: dict = {}
 CATALOG_META: dict = {}
 _STATE_LOCK = threading.RLock()
@@ -85,6 +90,16 @@ def _catalog_path() -> str:
     return rel if os.path.isabs(rel) else os.path.join(_ROOT, rel)
 
 
+def _natural_key(name: str) -> list:
+    """Sort key that orders embedded numbers numerically."""
+    return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", name.upper())]
+
+
+def _constellation_fields(sat: SatRecord) -> dict:
+    key = constellation_of(sat.name, sat.object_type)
+    return {"constellation": key, "constellation_label": CONSTELLATION_BY_KEY[key].label if key else None}
+
+
 def _satellite_payload(sat: SatRecord) -> dict:
     """Return JSON-safe satellite metadata for the UI."""
     epoch = jd_to_datetime(sat.epoch_jd)
@@ -92,6 +107,7 @@ def _satellite_payload(sat: SatRecord) -> dict:
         "norad_id": sat.norad_id,
         "name": sat.name,
         "object_type": sat.object_type,
+        **_constellation_fields(sat),
         "perigee_km": round(sat.perigee_km, 2),
         "apogee_km": round(sat.apogee_km, 2),
         "inclination_deg": round(sat.inclination_deg, 4),
@@ -144,7 +160,7 @@ def _find_sat(norad_id: int):
 
 
 def _load_catalog():
-    global CATALOG, CATALOG_INDEX, CONFIG, CATALOG_META
+    global CATALOG, CATALOG_INDEX, CONFIG, CATALOG_META, CATALOG_SORTED, CONSTELLATION_MEMBERS
     CONFIG = load_settings(os.path.join(_ROOT, "config", "settings.yaml"))
     path = _catalog_path()
     if not os.path.exists(path):
@@ -156,9 +172,13 @@ def _load_catalog():
     with open(path, "rb") as f:
         digest = hashlib.sha1(f.read()).hexdigest()[:12]
     epochs = sorted(s.epoch_jd for s in catalog)
+    by_name = sorted(catalog, key=lambda s: _natural_key(s.name))
+    members = group_members(by_name)
     with _STATE_LOCK:
         CATALOG = catalog
         CATALOG_INDEX = {s.norad_id: s for s in catalog}
+        CATALOG_SORTED = by_name
+        CONSTELLATION_MEMBERS = members
         _RESULT_CACHE.clear()
         CATALOG_META = {
             "path": os.path.relpath(path, _ROOT),
@@ -390,11 +410,14 @@ def api_catalog():
     limit = max(1, min(int(request.args.get("limit", 200) or 200), 2000))
 
     type_filter = request.args.get("type", "").strip().upper()
+    const_filter = request.args.get("constellation", "").strip().lower()
+    if const_filter and const_filter not in CONSTELLATION_BY_KEY:
+        return jsonify({"error": f"Unknown constellation '{const_filter}'"}), 400
 
     if not query_str:
         custom_ids = set(CUSTOM_SATS.keys())
-        matched = list(CUSTOM_SATS.values()) + sorted(
-            (s for s in CATALOG if s.norad_id not in custom_ids), key=lambda s: s.name)
+        base = CONSTELLATION_MEMBERS.get(const_filter, []) if const_filter else CATALOG_SORTED
+        matched = list(CUSTOM_SATS.values()) + [s for s in base if s.norad_id not in custom_ids]
     else:
         # Split search into alphanumeric terms (e.g. "STARLINK 32648" -> ["STARLINK", "32648"])
         terms = [t for t in re.split(r'[^A-Z0-9]+', query_str) if t]
@@ -444,6 +467,8 @@ def api_catalog():
 
     if type_filter and type_filter != "ALL":
         matched = [s for s in matched if s.object_type == type_filter]
+    if const_filter:
+        matched = [s for s in matched if constellation_of(s.name, s.object_type) == const_filter]
 
     total_matches = len(matched)
     slice_sats = matched[:limit]
@@ -458,6 +483,7 @@ def api_catalog():
             "inclination_deg": round(s.inclination_deg, 4),
             "object_type": s.object_type,
             "is_custom": s.norad_id in CUSTOM_SATS,
+            **_constellation_fields(s),
         })
 
     return jsonify({
@@ -560,6 +586,30 @@ def api_catalog_index():
         "norad_ids": [s.norad_id for s in CATALOG],
         "types": "".join(_TYPE_CODES.get(s.object_type, "U") for s in CATALOG),
     })
+
+
+@app.route("/api/constellations")
+def api_constellations():
+    """Constellations present in the loaded catalog, largest first."""
+    found = [
+        {"key": c.key, "label": c.label, "operator": c.operator, "purpose": c.purpose,
+         "count": len(CONSTELLATION_MEMBERS[c.key])}
+        for c in CONSTELLATIONS if CONSTELLATION_MEMBERS.get(c.key)
+    ]
+    found.sort(key=lambda c: -c["count"])
+    return jsonify({"version": CATALOG_META.get("checksum"), "constellations": found})
+
+
+@app.route("/api/constellations/<key>")
+def api_constellation(key):
+    """Members (NORAD ids), altitude range and main orbital shells of one constellation."""
+    key = key.lower()
+    if key not in CONSTELLATION_BY_KEY:
+        return jsonify({"error": f"Unknown constellation '{key}'"}), 404
+    members = CONSTELLATION_MEMBERS.get(key, [])
+    if not members:
+        return jsonify({"error": f"No {CONSTELLATION_BY_KEY[key].label} satellites in the loaded catalog"}), 404
+    return jsonify({"version": CATALOG_META.get("checksum"), **summarize_constellation(key, members)})
 
 
 @app.route("/api/positions.bin")

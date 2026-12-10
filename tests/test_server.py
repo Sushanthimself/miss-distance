@@ -111,3 +111,24 @@ def test_positions_binary_matches_index(client):
 def test_catalog_reload(client):
     s = client.post("/api/catalog/reload").get_json()
     assert s["object_count"] > 1000
+
+
+def test_constellations_list_and_detail(client):
+    found = client.get("/api/constellations").get_json()["constellations"]
+    counts = [c["count"] for c in found]
+    assert counts == sorted(counts, reverse=True)
+    keys = {c["key"] for c in found}
+    assert {"starlink", "oneweb", "gps"} <= keys
+
+    star = client.get("/api/constellations/starlink").get_json()
+    assert star["operator"] == "SpaceX" and 62301 in star["norad_ids"]
+    assert star["count"] == len(star["norad_ids"])
+    assert sum(s["count"] for s in star["shells"]) + star["other_count"] == star["count"]
+
+    listed = client.get("/api/catalog?constellation=starlink&type=PAYLOAD&limit=5").get_json()
+    assert listed["total_matches"] >= star["count"]
+    assert all(s["constellation"] == "starlink" for s in listed["satellites"])
+
+    assert client.get("/api/constellations/nope").status_code == 404
+    assert client.get("/api/catalog?constellation=nope").status_code == 400
+    assert client.get("/api/satellite/62301").get_json()["constellation_label"] == "Starlink"

@@ -8,6 +8,7 @@
   });
 
   initCatalogControls();
+  initConstellations();
   initTableSorting();
   loadConfigDefaults();
 
@@ -19,7 +20,9 @@
 
   await loadCatalogStatus();
   initTimeline();
-  reloadList();
+  const startConst = new URLSearchParams(location.search).get('constellation') || '';
+  const constsReady = loadConstellations();
+  if (!startConst) reloadList();
   if (earthView) {
     try {
       await loadIndex();
@@ -27,5 +30,10 @@
       $('globeLoading').textContent = 'Could not load catalog positions.';
       setConn(false, 'Updates unavailable');
     }
+  }
+  await constsReady;
+  if (startConst) {
+    if (constellations.some((c) => c.key === startConst)) setConstellation(startConst);
+    else { syncConstellationUrl(''); reloadList(); }   // unknown key in the link
   }
 })();

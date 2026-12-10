@@ -112,6 +112,12 @@
             <button class="chip" type="button" data-type="DEBRIS">Debris</button>
             <button class="chip" type="button" data-type="ROCKET_BODY">Rockets</button>
           </div>
+          <div class="const-row">
+            <label for="constSelect">Constellation</label>
+            <select id="constSelect" aria-label="Show one constellation">
+              <option value="">All objects</option>
+            </select>
+          </div>
           <div class="obj-list" id="satList">
             <div class="list-status">Loading catalog…</div>
           </div>
@@ -173,7 +179,7 @@
                   <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
                 </svg>
               </button>
-              <button type="button" onclick="clearSelection()" title="Clear selection" aria-label="Clear selection">
+              <button type="button" onclick="clearTool()" title="Clear selection or constellation" aria-label="Clear selection or constellation">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
                   <circle cx="12" cy="12" r="8" /><path d="m6.5 17.5 11-11" />
                 </svg>
@@ -226,7 +232,7 @@
       <!-- RIGHT: object details + collision risk -->
       <aside class="card right">
         <div class="panel-head big">
-          <span>Object details</span>
+          <span id="rightTitle">Object details</span>
           <button class="icon-btn" type="button" onclick="focusSelected()" title="Focus on globe" aria-label="Focus on globe">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
               <circle cx="12" cy="12" r="6" /><path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
@@ -235,6 +241,7 @@
         </div>
         <div class="right-scroll">
           <div class="empty" id="detailsEmpty">Select an object in the catalog or click a dot on the globe.</div>
+          <div id="constSummary" hidden></div>
           <div id="details" hidden>
             <span class="type-badge" id="dType">PAYLOAD</span>
             <h2 class="obj-title" id="dName">—</h2>
@@ -384,6 +391,7 @@
   <script src="{{ url_for('static', filename='js/core.js') }}"></script>
   <script src="{{ url_for('static', filename='js/globe.js') }}"></script>
   <script src="{{ url_for('static', filename='js/timeline.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/constellations.js') }}"></script>
   <script src="{{ url_for('static', filename='js/results.js') }}"></script>
   <script src="{{ url_for('static', filename='js/modal.js') }}"></script>
   <script src="{{ url_for('static', filename='js/main.js') }}"></script>

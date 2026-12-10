@@ -95,6 +95,7 @@ async function loadIndex() {
   catalogIndex = await fetchJSON('/api/catalog/index');
   noradToIndex = new Map(catalogIndex.norad_ids.map((id, i) => [id, i]));
   earthView.setObjects(catalogIndex.types);
+  if (typeof applyConstellationHighlight === 'function') applyConstellationHighlight();
   snaps.clear();
   shownSnap = null;
   snapVersion = catalogIndex.version;
@@ -152,6 +153,7 @@ function interpolateCloud(t) {
     setText('kpiPositions', a.valid.toLocaleString());
     setText('kpiRefresh', new Date(k0 * 1000).toISOString().slice(11, 19));
     setText('sampleCount', `${a.valid.toLocaleString()} position samples`);
+    if (typeof onSnapshotShown === 'function') onSnapshotShown();
   }
   const out = earthView.positions;
   const n = earthView.count;
@@ -275,7 +277,10 @@ function pollLiveState(t) {
 function focusSelected() {
   if (encounter && encounter.tcaPoint) return earthView.flyToScenePoint(encounter.tcaPoint, 2.2);
   const p = trackPosition(simNow());
-  if (!p) return;
+  if (!p) {
+    if (typeof activeConst !== 'undefined' && activeConst) fitConstellation();
+    return;
+  }
   const ring = selTrack.inertial_ecef_km;
   const n = ecefToScene(ring[0]).cross(ecefToScene(ring[1])).normalize();
   if (n.dot(earthView.camera.position) < 0) n.negate();
@@ -366,7 +371,7 @@ function frame(now) {
     slider.style.setProperty('--p', `${Math.max(0, Math.min(100, frac * 100))}%`);
     const live = isLive();
     $('nowBtn').classList.toggle('idle', !live);
-    let caption = 'Current prediction';
+    let caption = activeConst ? `${activeConst.label} · ${activeConst.count.toLocaleString()} satellites` : 'Current prediction';
     if (encounter) caption = `Close approach · ${encounter.ev.candidate_name}`;
     else if (!sim.playing) caption = `Paused · T${frac >= 0 ? '+' : ''}${(frac * windowHours).toFixed(2)} h`;
     else if (!live) caption = `Forecast · T${frac >= 0 ? '+' : ''}${(frac * windowHours).toFixed(2)} h · ${sim.speed}×`;

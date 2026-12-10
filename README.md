@@ -40,6 +40,7 @@ If the catalog is older than 3 days, the forecast window starts at the catalog's
 - **Header and KPIs.** Catalog source and age, the number of objects with a valid position at the displayed time, and when that position snapshot was taken.
 - **Object catalog.** Search by name or NORAD ID and filter by payload, debris or rocket body. The Conjunctions tab lists the last analysis by risk level; clicking an event replays the close approach on the globe.
 - **Globe.** Every catalog object is drawn as a dot coloured by type. The browser fetches a position snapshot every 5 minutes of displayed time and interpolates between snapshots, so the cloud moves smoothly. Click a dot to select it. The selected object shows its orbit (fixed in space) or its Earth-relative path.
+- **Constellations.** Pick one of about 30 constellations (Starlink, OneWeb, Kuiper, GPS, Galileo, Iridium…) to highlight only its satellites on the globe and filter the list to them. The side panel then shows the operator, the altitude range and the main orbital shells (for Starlink: 53°, 43°, 97° and 70°). Members are recognised from catalog names, and debris such as `IRIDIUM 33 DEB` is left out. Links like `/?constellation=starlink` open straight to one.
 - **Timeline.** Play, pause, change speed or drag through the forecast window. Medium and higher conjunctions are marked on the slider.
 - **Object details.** Live altitude, speed and sub-point; orbital elements and their age at the displayed time; risk analysis with settings.
 
@@ -104,7 +105,9 @@ Environment variables:
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/catalog?q=&limit=&type=` | Search by name or NORAD ID; `type` is PAYLOAD, DEBRIS, ROCKET_BODY or UNKNOWN |
+| GET | `/api/catalog?q=&limit=&type=&constellation=` | Search by name or NORAD ID; `type` is PAYLOAD, DEBRIS, ROCKET_BODY or UNKNOWN; `constellation` is a key from `/api/constellations` |
+| GET | `/api/constellations` | Constellations found in the catalog, with operator, purpose and member count |
+| GET | `/api/constellations/<key>` | One constellation's NORAD IDs, altitude range and main orbital shells |
 | GET | `/api/catalog/status` | Catalog size, TLE epochs and age, object types, forecast start |
 | GET | `/api/config` | Default settings, limits and thresholds |
 | GET | `/api/satellite/<id>` | Satellite metadata and orbital elements |
@@ -135,13 +138,15 @@ Everything lives in `config/settings.yaml`:
 src/ingest.py            TLE parsing (2LE/3LE, alpha-5), object type, epochs, CelesTrak download
 src/propagate.py         UTC grids, vectorised SGP4
 src/conjunction_math.py  bracket detection, TCA refinement, RTN, Pc
+src/constellations.py    constellation definitions, name matching, shell summary
 src/screening.py         broad + narrow phase, encounter tracks
 src/risk.py              five-level classification, JSON/CSV export
 src/pipeline.py          shared analysis used by the CLI and the server
 web/server.py            Flask API with background jobs
 web/static/css/app.css   dashboard theme
 web/static/js/           core (catalog, details), globe (Three.js views), timeline (clock,
-                         positions, overlays), results (analysis, conjunctions, report), modal
+                         positions, overlays), constellations (picker, highlight, summary),
+                         results (analysis, conjunctions, report), modal
 tests/                   pytest suite
 ```
 
