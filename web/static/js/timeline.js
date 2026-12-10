@@ -278,7 +278,8 @@ function focusSelected() {
   if (encounter && encounter.tcaPoint) return earthView.flyToScenePoint(encounter.tcaPoint, 2.2);
   const p = trackPosition(simNow());
   if (!p) {
-    if (typeof activeConst !== 'undefined' && activeConst) fitConstellation();
+    if (typeof reShown !== 'undefined' && reShown) earthView.flyTo(earthView.camLat, earthView.camLon, 4.3);
+    else if (typeof activeConst !== 'undefined' && activeConst) fitConstellation();
     return;
   }
   const ring = selTrack.inertial_ecef_km;
@@ -371,7 +372,8 @@ function frame(now) {
     slider.style.setProperty('--p', `${Math.max(0, Math.min(100, frac * 100))}%`);
     const live = isLive();
     $('nowBtn').classList.toggle('idle', !live);
-    let caption = activeConst ? `${activeConst.label} · ${activeConst.count.toLocaleString()} satellites` : 'Current prediction';
+    let caption = (typeof reCaption === 'function' && reCaption())
+      || (activeConst ? `${activeConst.label} · ${activeConst.count.toLocaleString()} satellites` : 'Current prediction');
     if (encounter) caption = `Close approach · ${encounter.ev.candidate_name}`;
     else if (!sim.playing) caption = `Paused · T${frac >= 0 ? '+' : ''}${(frac * windowHours).toFixed(2)} h`;
     else if (!live) caption = `Forecast · T${frac >= 0 ? '+' : ''}${(frac * windowHours).toFixed(2)} h · ${sim.speed}×`;

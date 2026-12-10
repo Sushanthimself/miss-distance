@@ -9,6 +9,7 @@
 
   initCatalogControls();
   initConstellations();
+  initReentries();
   initTableSorting();
   loadConfigDefaults();
 
@@ -20,7 +21,10 @@
 
   await loadCatalogStatus();
   initTimeline();
-  const startConst = new URLSearchParams(location.search).get('constellation') || '';
+  const params = new URLSearchParams(location.search);
+  const startConst = params.get('constellation') || '';
+  const startRe = Number(params.get('reentries'));
+  const reReady = loadReentries(RE_HORIZON_LABEL[startRe] ? startRe : 30);
   const constsReady = loadConstellations();
   if (!startConst) reloadList();
   if (earthView) {
@@ -35,5 +39,9 @@
   if (startConst) {
     if (constellations.some((c) => c.key === startConst)) setConstellation(startConst);
     else { syncConstellationUrl(''); reloadList(); }   // unknown key in the link
+  }
+  if (params.has('reentries')) {
+    await reReady;
+    showTab('reentry');
   }
 })();

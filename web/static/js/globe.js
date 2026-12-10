@@ -45,7 +45,7 @@ class EarthView {
     this.onPick = null;
     this._tween = null;
     this.dotMap = dotTexture(true);
-    this.hl = null;             // highlighted subset (a constellation), drawn on top of the dimmed cloud
+    this.hl = null;             // highlighted subset (a constellation or the re-entry watch), drawn on top of the dimmed cloud
     this.hlIdx = null;          // catalog indices of the highlighted objects
     this._focus = false;
 
@@ -146,8 +146,11 @@ class EarthView {
     this._applyOpacity();
   }
 
-  // Draw only these catalog indices at full strength and fade the rest (null clears it)
-  setHighlight(indices) {
+  // Draw only these catalog indices at full strength and fade the rest (null clears it).
+  // colors: optional Float32Array (r, g, b per highlighted object); default = type colours.
+  // size: dot size in CSS px; fade: opacity of the rest of the cloud.
+  setHighlight(indices, colors = null, { size = 4.6, fade = 0.16 } = {}) {
+    this.hlFade = fade;
     if (this.hl) {
       this.scene.remove(this.hl);
       this.hl.geometry.dispose();
@@ -156,18 +159,21 @@ class EarthView {
     }
     if (indices && indices.length && this.points) {
       const n = indices.length;
-      const col = new Float32Array(n * 3);
-      const src = this.points.geometry.attributes.color.array;
-      for (let k = 0; k < n; k++) {
-        const i = indices[k] * 3;
-        col[k * 3] = src[i]; col[k * 3 + 1] = src[i + 1]; col[k * 3 + 2] = src[i + 2];
+      let col = colors;
+      if (!col) {
+        col = new Float32Array(n * 3);
+        const src = this.points.geometry.attributes.color.array;
+        for (let k = 0; k < n; k++) {
+          const i = indices[k] * 3;
+          col[k * 3] = src[i]; col[k * 3 + 1] = src[i + 1]; col[k * 3 + 2] = src[i + 2];
+        }
       }
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
       g.setAttribute('color', new THREE.BufferAttribute(col, 3));
       g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 20);
       this.hl = new THREE.Points(g, new THREE.PointsMaterial({
-        size: 4.6 * this.dpr, sizeAttenuation: false, vertexColors: true, map: this.dotMap,
+        size: size * this.dpr, sizeAttenuation: false, vertexColors: true, map: this.dotMap,
         transparent: true, alphaTest: 0.2, depthWrite: false,
       }));
       this.hl.renderOrder = 3;
@@ -189,7 +195,7 @@ class EarthView {
   }
 
   _applyOpacity() {
-    if (this.points) this.points.material.opacity = this.hl ? 0.16 : (this._focus ? 0.45 : 1.0);
+    if (this.points) this.points.material.opacity = this.hl ? this.hlFade : (this._focus ? 0.45 : 1.0);
   }
 
   // Fade the cloud while something is selected so its path stands out

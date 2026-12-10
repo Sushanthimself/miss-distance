@@ -39,6 +39,7 @@ from src.constellations import CONSTELLATIONS, constellation_of, group_members
 from src.constellations import summarize as summarize_constellation
 from src.ingest import SatRecord, download_tle_catalog, parse_tle_catalog, parse_tle_string
 from src.pipeline import effective_params, run_analysis
+from src.reentry import estimate_decay, watch_candidates
 from src.propagate import (
     ecef_to_geodetic,
     jd_to_datetime,
@@ -566,6 +567,10 @@ def api_satellite_state(norad_id):
 _TYPE_CODES = {"PAYLOAD": "P", "DEBRIS": "D", "ROCKET_BODY": "R", "UNKNOWN": "U"}
 _POS_STATE: dict = {"version": None, "array": None}
 _POS_LOCK = threading.Lock()
+_REENTRY_STATE: dict = {"version": None, "estimates": {}}
+_REENTRY_LOCK = threading.Lock()
+_REENTRY_MAX_DAYS = 760.0          # a year past the newest TLE epoch, with room for stale catalogs
+_REENTRY_PAST_DAYS = 30.0          # also list predictions up to this far before the reference time
 
 
 def _catalog_satrec_array():
@@ -610,6 +615,121 @@ def api_constellation(key):
     if not members:
         return jsonify({"error": f"No {CONSTELLATION_BY_KEY[key].label} satellites in the loaded catalog"}), 404
     return jsonify({"version": CATALOG_META.get("checksum"), **summarize_constellation(key, members)})
+
+
+# ---------------------------------------------------------------------------
+# Re-entry watch
+# ---------------------------------------------------------------------------
+def _reentry_estimates() -> dict:
+    """Decay estimates (norad -> DecayEstimate) for the low part of the catalog,
+    computed once per catalog version."""
+    with _REENTRY_LOCK:
+        version = CATALOG_META.get("checksum")
+        if _REENTRY_STATE["version"] != version:
+            t0 = time.perf_counter()
+            est = estimate_decay(watch_candidates(CATALOG), max_days=_REENTRY_MAX_DAYS)
+            _REENTRY_STATE.update(version=version,
+                                  estimates={e.norad_id: e for e in est if e.lifetime_days is not None})
+            log.info("Re-entry estimates for %d objects in %.2fs", len(est), time.perf_counter() - t0)
+        return _REENTRY_STATE["estimates"]
+
+
+def _reentry_status(lo_unix: float, pred_unix: float, hi_unix: float, ref_unix: float) -> str:
+    if hi_unix < ref_unix:
+        return "PAST"                   # the whole window is over: probably already down
+    if lo_unix <= ref_unix:
+        return "DUE"                    # inside the window right now
+    days = (pred_unix - ref_unix) / 86400.0
+    return "24H" if days < 1 else "WEEK" if days < 7 else "MONTH" if days < 30 else "LATER"
+
+
+def _reentry_payload(sat: SatRecord, est, ref_unix: float) -> dict:
+    epoch_unix = (sat.epoch_jd - 2440587.5) * 86400.0
+    out = {
+        "method": est.method,
+        "confidence": est.confidence,
+        "ballistic_m2kg": round(est.ballistic_m2kg, 5) if est.ballistic_m2kg else None,
+        "uncertainty_pct": round(est.uncertainty_frac * 100),
+        "notes": list(est.notes),
+        "lifetime_days": None if est.lifetime_days is None else round(est.lifetime_days, 3),
+    }
+    if est.lifetime_days is not None and constellation_of(sat.name, sat.object_type):
+        out["notes"].append("Part of an active constellation: the operator can raise or lower this orbit, "
+                            "so it only follows the prediction once it is no longer controlled.")
+    elif est.lifetime_days is not None and sat.object_type == "PAYLOAD":
+        out["notes"].append("Assumes no thruster firings: a satellite that manoeuvres or is reboosted "
+                            "stays up longer, or can be brought down on purpose.")
+    if est.lifetime_days is not None:
+        lo, hi = est.window_days()
+        pred = epoch_unix + est.lifetime_days * 86400.0
+        out.update({
+            "predicted_unix": round(pred, 1),
+            "predicted_utc": datetime.fromtimestamp(pred, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "window_start_unix": round(epoch_unix + lo * 86400.0, 1),
+            "window_end_unix": round(epoch_unix + hi * 86400.0, 1),
+            "days_from_reference": round((pred - ref_unix) / 86400.0, 3),
+            "status": _reentry_status(epoch_unix + lo * 86400.0, pred, epoch_unix + hi * 86400.0, ref_unix),
+        })
+    return out
+
+
+@app.route("/api/reentries")
+def api_reentries():
+    """Objects predicted to re-enter within ?days= (default 30) of the forecast start."""
+    try:
+        days = float(request.args.get("days", 30))
+    except ValueError:
+        return jsonify({"error": "days must be a number"}), 400
+    days = max(0.25, min(days, 365.0))
+    ref = _forecast_start().timestamp()
+    objects = []
+    for norad, est in _reentry_estimates().items():
+        sat = CATALOG_INDEX.get(norad)
+        if sat is None:
+            continue
+        info = _reentry_payload(sat, est, ref)
+        if not -_REENTRY_PAST_DAYS <= info["days_from_reference"] <= days:
+            continue
+        objects.append({
+            "norad_id": sat.norad_id, "name": sat.name, "object_type": sat.object_type,
+            "perigee_km": round(sat.perigee_km, 1), "apogee_km": round(sat.apogee_km, 1),
+            "inclination_deg": round(sat.inclination_deg, 2),
+            "epoch_utc": jd_to_datetime(sat.epoch_jd).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            **info,
+        })
+    objects.sort(key=lambda o: o["predicted_unix"])
+    counts = {k: 0 for k in ("PAST", "DUE", "24H", "WEEK", "MONTH", "LATER")}
+    types: dict[str, int] = {}
+    for o in objects:
+        counts[o["status"]] += 1
+        types[o["object_type"]] = types.get(o["object_type"], 0) + 1
+    return jsonify({
+        "version": CATALOG_META.get("checksum"),
+        "reference_unix": ref,
+        "reference_utc": datetime.fromtimestamp(ref, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "horizon_days": days,
+        "count": len(objects),
+        "counts": counts,
+        "object_types": types,
+        "objects": objects,
+    })
+
+
+@app.route("/api/satellite/<int:norad_id>/decay")
+def api_satellite_decay(norad_id):
+    """Orbital lifetime estimate for one object, with its predicted perigee/apogee decay curve."""
+    sat = _find_sat(norad_id)
+    if not sat:
+        return jsonify({"error": "Satellite not found"}), 404
+    est = estimate_decay([sat], max_days=36525.0, record_curve=True)[0]
+    ref = _forecast_start().timestamp()
+    epoch_unix = (sat.epoch_jd - 2440587.5) * 86400.0
+    payload = {"norad_id": norad_id, "horizon_years": 100,
+               "epoch_unix": epoch_unix, "reference_unix": ref,
+               **_reentry_payload(sat, est, ref)}
+    if est.lifetime_days is not None and est.curve:
+        payload["curve"] = [[round(epoch_unix + d * 86400.0, 1), q, Q] for d, q, Q in est.curve]
+    return jsonify(payload)
 
 
 @app.route("/api/positions.bin")

@@ -58,17 +58,17 @@ async function setConstellation(key, { keepView = false } = {}) {
 
 function applyConstellationHighlight() {
   if (typeof earthView === 'undefined' || !earthView) return;
-  if (!activeConst || !catalogIndex) {
-    activeConstIdx = null;
-    earthView.setHighlight(null);
-    return;
+  activeConstIdx = null;
+  if (activeConst && catalogIndex) {
+    const idx = [];
+    for (const id of activeConst.norad_ids) {
+      const i = noradToIndex.get(id);
+      if (i !== undefined) idx.push(i);
+    }
+    activeConstIdx = Int32Array.from(idx);
   }
-  const idx = [];
-  for (const id of activeConst.norad_ids) {
-    const i = noradToIndex.get(id);
-    if (i !== undefined) idx.push(i);
-  }
-  activeConstIdx = Int32Array.from(idx);
+  // The re-entry watch owns the highlight while its tab is open
+  if (typeof reShown !== 'undefined' && reShown) { applyReentryHighlight(); return; }
   earthView.setHighlight(activeConstIdx);
   updateConstPositioned();
 }
@@ -83,16 +83,21 @@ function fitConstellation() {
 
 function clearTool() {
   if (selectedNorad) clearSelection();
+  else if (typeof reShown !== 'undefined' && reShown) showTab('catalog');
   else if (activeConst) setConstellation('');
 }
 
-// Right panel: object details when something is selected, else the constellation summary
+// Right panel: object details when something is selected, else the re-entry
+// summary (while its tab is open), else the constellation summary
 function renderRightPanel() {
-  const showSummary = !!activeConst && !selectedNorad;
-  $('constSummary').hidden = !showSummary;
-  $('detailsEmpty').hidden = !!selectedNorad || showSummary;
-  setText('rightTitle', showSummary ? 'Constellation' : 'Object details');
-  if (showSummary) renderConstSummary();
+  const showRe = typeof reShown !== 'undefined' && reShown && !selectedNorad;
+  const showConst = !showRe && !!activeConst && !selectedNorad;
+  $('constSummary').hidden = !showConst;
+  $('reSummary').hidden = !showRe;
+  $('detailsEmpty').hidden = !!selectedNorad || showConst || showRe;
+  setText('rightTitle', showRe ? 'Re-entry watch' : showConst ? 'Constellation' : 'Object details');
+  if (showConst) renderConstSummary();
+  if (showRe) renderReSummary();
 }
 
 function renderConstSummary() {

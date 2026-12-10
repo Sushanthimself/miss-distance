@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Kessler Lookout — Satellite Collision Risk Analyzer</title>
   <meta name="description"
-    content="Live globe of the TLE catalog with SGP4 conjunction screening, five-level composite risk and estimated Pc." />
+    content="Live globe of the TLE catalog with SGP4 conjunction screening, five-level composite risk, estimated Pc and a re-entry watch." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
@@ -95,6 +95,8 @@
             onclick="showTab('catalog')">Object catalog</button>
           <button class="tab" type="button" role="tab" id="tabConj" aria-selected="false"
             onclick="showTab('conj')">Conjunctions <span class="tab-count" id="conjCount" hidden></span></button>
+          <button class="tab" type="button" role="tab" id="tabReentry" aria-selected="false"
+            onclick="showTab('reentry')">Re-entries <span class="tab-count" id="reTabCount" hidden></span></button>
         </div>
 
         <div class="tab-panel" id="panelCatalog" role="tabpanel">
@@ -146,6 +148,24 @@
             </div>
           </div>
         </div>
+
+        <div class="tab-panel" id="panelReentry" role="tabpanel" hidden>
+          <div class="panel-head"><span>Re-entry watch</span><span class="count-pill" id="reCount">—</span></div>
+          <div class="chips" id="reHorizon" role="group" aria-label="Look-ahead">
+            <button class="chip" type="button" data-days="1">24 h</button>
+            <button class="chip" type="button" data-days="7">7 d</button>
+            <button class="chip active" type="button" data-days="30">30 d</button>
+            <button class="chip" type="button" data-days="90">90 d</button>
+            <button class="chip" type="button" data-days="365">1 yr</button>
+          </div>
+          <div class="obj-list" id="reList">
+            <div class="list-status">Loading predictions…</div>
+          </div>
+          <div class="panel-foot">
+            <span id="reFoot">—</span>
+            <span class="dim">Drag model · estimate</span>
+          </div>
+        </div>
       </aside>
 
       <!-- CENTRE: globe + timeline -->
@@ -179,7 +199,7 @@
                   <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
                 </svg>
               </button>
-              <button type="button" onclick="clearTool()" title="Clear selection or constellation" aria-label="Clear selection or constellation">
+              <button type="button" onclick="clearTool()" title="Clear selection, constellation or re-entry view" aria-label="Clear selection, constellation or re-entry view">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
                   <circle cx="12" cy="12" r="8" /><path d="m6.5 17.5 11-11" />
                 </svg>
@@ -223,6 +243,7 @@
           </div>
           <div class="tl-slider">
             <div class="tl-marks" id="tlMarks"></div>
+            <div class="tl-marks" id="tlReMarks"></div>
             <input type="range" id="timeSlider" min="0" max="1440" step="1" value="0" aria-label="Forecast time" />
           </div>
           <div class="tl-ends"><span id="tlStart">—</span><span id="tlEnd">—</span></div>
@@ -242,6 +263,7 @@
         <div class="right-scroll">
           <div class="empty" id="detailsEmpty">Select an object in the catalog or click a dot on the globe.</div>
           <div id="constSummary" hidden></div>
+          <div id="reSummary" hidden></div>
           <div id="details" hidden>
             <span class="type-badge" id="dType">PAYLOAD</span>
             <h2 class="obj-title" id="dName">—</h2>
@@ -253,6 +275,11 @@
               <summary>▸ More orbital elements</summary>
               <dl class="kv" id="dMore"></dl>
             </details>
+
+            <div class="section" id="decaySection">
+              <div class="section-head"><span>Orbital decay</span><span class="tag">DRAG · ESTIMATE</span></div>
+              <div id="decayBox"><div class="fine">Estimating…</div></div>
+            </div>
 
             <div class="section">
               <div class="section-head"><span>Collision risk</span><span class="tag">SGP4 · EST. PC</span></div>
@@ -392,6 +419,7 @@
   <script src="{{ url_for('static', filename='js/globe.js') }}"></script>
   <script src="{{ url_for('static', filename='js/timeline.js') }}"></script>
   <script src="{{ url_for('static', filename='js/constellations.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/reentry.js') }}"></script>
   <script src="{{ url_for('static', filename='js/results.js') }}"></script>
   <script src="{{ url_for('static', filename='js/modal.js') }}"></script>
   <script src="{{ url_for('static', filename='js/main.js') }}"></script>

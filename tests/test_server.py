@@ -132,3 +132,33 @@ def test_constellations_list_and_detail(client):
     assert client.get("/api/constellations/nope").status_code == 404
     assert client.get("/api/catalog?constellation=nope").status_code == 400
     assert client.get("/api/satellite/62301").get_json()["constellation_label"] == "Starlink"
+
+
+def test_reentry_watch(client):
+    data = client.get("/api/reentries?days=30").get_json()
+    objs = data["objects"]
+    assert data["count"] == len(objs) > 0
+    assert sum(data["counts"].values()) == data["count"]
+    statuses = ["PAST", "DUE", "24H", "WEEK", "MONTH", "LATER"]
+    assert all(o["status"] in statuses for o in objs)
+    assert [o["predicted_unix"] for o in objs] == sorted(o["predicted_unix"] for o in objs)
+    assert all(o["window_start_unix"] <= o["predicted_unix"] <= o["window_end_unix"] for o in objs)
+    assert all(-30 <= o["days_from_reference"] <= 30 for o in objs)
+
+    week = client.get("/api/reentries?days=7").get_json()
+    assert week["count"] <= data["count"]
+    assert client.get("/api/reentries?days=soon").status_code == 400
+    assert client.get("/api/reentries?days=9999").get_json()["horizon_days"] == 365
+
+
+def test_satellite_decay(client):
+    soon = client.get("/api/reentries?days=1").get_json()["objects"][-1]
+    d = client.get(f"/api/satellite/{soon['norad_id']}/decay").get_json()
+    assert d["predicted_unix"] == pytest.approx(soon["predicted_unix"])
+    perigees = [p[1] for p in d["curve"]]
+    assert perigees[0] > perigees[-1] and len(d["curve"]) >= 2
+
+    gps = client.get("/api/catalog?constellation=gps&limit=1").get_json()["satellites"][0]
+    far = client.get(f"/api/satellite/{gps['norad_id']}/decay").get_json()
+    assert far["lifetime_days"] is None and far["method"] == "none"
+    assert client.get("/api/satellite/1/decay").status_code == 404

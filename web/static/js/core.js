@@ -62,14 +62,16 @@ updateClock();
 // ---------------------------------------------------------------------------
 // Tabs
 // ---------------------------------------------------------------------------
+const TABS = { catalog: ['tabCatalog', 'panelCatalog'], conj: ['tabConj', 'panelConj'], reentry: ['tabReentry', 'panelReentry'] };
+
 function showTab(name) {
-  const isCat = name === 'catalog';
-  $('tabCatalog').classList.toggle('active', isCat);
-  $('tabConj').classList.toggle('active', !isCat);
-  $('tabCatalog').setAttribute('aria-selected', String(isCat));
-  $('tabConj').setAttribute('aria-selected', String(!isCat));
-  $('panelCatalog').hidden = !isCat;
-  $('panelConj').hidden = isCat;
+  for (const [key, [tab, panel]] of Object.entries(TABS)) {
+    const on = key === name;
+    $(tab).classList.toggle('active', on);
+    $(tab).setAttribute('aria-selected', String(on));
+    $(panel).hidden = !on;
+  }
+  if (typeof setReentryShown === 'function') setReentryShown(name === 'reentry');
 }
 
 // ---------------------------------------------------------------------------
@@ -114,6 +116,7 @@ async function refreshData() {
     await reloadPositions();
     await loadConstellations();
     await reloadList();
+    await loadReentries();
   } catch (e) {
     alert('Refresh failed: ' + e.message);
   } finally {
@@ -218,21 +221,24 @@ async function selectSatellite(noradId, satOverride = null) {
   selectedNorad = Number(noradId);
   selectedSatData = sat;
 
-  document.querySelectorAll('#satList .obj-item').forEach((el) => {
-    el.classList.toggle('active', el.id === `sat-${noradId}`);
+  document.querySelectorAll('#satList .obj-item, #reList .obj-item').forEach((el) => {
+    el.classList.toggle('active', el.id === `sat-${noradId}` || el.id === `re-${noradId}`);
   });
   const item = $(`sat-${noradId}`);
   if (item) item.scrollIntoView({ block: 'nearest' });
+  const reItem = $(`re-${noradId}`);
+  if (reItem) reItem.scrollIntoView({ block: 'nearest' });
 
   renderDetails(sat);
   renderRiskSummary();
+  if (typeof loadDecay === 'function') loadDecay(selectedNorad);
   if (typeof onSelectionChanged === 'function') onSelectionChanged(sat);
 }
 
 function clearSelection() {
   selectedNorad = null;
   selectedSatData = null;
-  document.querySelectorAll('#satList .obj-item.active').forEach((el) => el.classList.remove('active'));
+  document.querySelectorAll('#satList .obj-item.active, #reList .obj-item.active').forEach((el) => el.classList.remove('active'));
   $('details').hidden = true;
   renderRightPanel();
   if (typeof onSelectionChanged === 'function') onSelectionChanged(null);
@@ -245,6 +251,7 @@ function kvRows(rows) {
 function renderDetails(sat) {
   $('detailsEmpty').hidden = true;
   $('constSummary').hidden = true;
+  $('reSummary').hidden = true;
   $('details').hidden = false;
   setText('rightTitle', 'Object details');
   const badge = $('dType');

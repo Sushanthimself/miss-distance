@@ -4,7 +4,7 @@
 
 This tool screens one satellite against a TLE catalog and finds every close approach in a forecast window. It ranks each approach on a five-level composite risk scale and shows the encounter in a web dashboard.
 
-> **Limitation.** Predictions come from public TLEs and SGP4, and use an *assumed* covariance. Treat the results as situational awareness and a way to rank events. They are **not** for operational manoeuvre decisions.
+> **Limitation.** Predictions come from public TLEs and SGP4, and use an *assumed* covariance. Re-entry times are drag-model estimates with wide windows. Treat the results as situational awareness and a way to rank events. They are **not** for operational manoeuvre decisions.
 
 ![Dashboard with STARLINK-32648 selected: catalog list, globe of 31,769 tracked objects, orbit and live object details](docs/screenshots/overview.png)
 
@@ -35,13 +35,25 @@ Every event also carries a 0–100 score and the list of reasons behind its leve
 
 If the catalog is older than 3 days, the forecast window starts at the catalog's median epoch instead of now (`propagation.start: auto`). The UI says so whenever this happens.
 
+### Re-entry prediction
+
+`src/reentry.py` estimates when atmospheric drag brings each low object down:
+
+1. **Drag model.** Orbit-averaged Gauss equations for drag give how fast the semi-major axis and eccentricity shrink, with density from the CIRA-72 exponential atmosphere.
+2. **Calibration.** The TLE's first derivative of mean motion (ṅ) says how fast the orbit is already decaying. That fixes the object's ballistic coefficient (Cd·A/m) and also absorbs today's solar activity. When ṅ is unusable, the SGP4 B* term is used instead.
+3. **Integration.** The orbit is stepped forward until its mean altitude drops below 120 km or its perigee below 85 km.
+
+Each prediction carries a window of ±30 % of the time left (±50 % from B* or for highly elliptical orbits, where the Sun and Moon move the perigee). Orbits that drop faster than drag alone explains are flagged as probably lowered by thrusters. These are estimates in the same spirit as the Pc: satellites that manoeuvre, and active constellation members, do not follow them.
+
 ## Dashboard
 
 - **Header and KPIs.** Catalog source and age, the number of objects with a valid position at the displayed time, and when that position snapshot was taken.
 - **Object catalog.** Search by name or NORAD ID and filter by payload, debris or rocket body. The Conjunctions tab lists the last analysis by risk level; clicking an event replays the close approach on the globe.
 - **Globe.** Every catalog object is drawn as a dot coloured by type. The browser fetches a position snapshot every 5 minutes of displayed time and interpolates between snapshots, so the cloud moves smoothly. Click a dot to select it. The selected object shows its orbit (fixed in space) or its Earth-relative path.
 - **Constellations.** Pick one of about 30 constellations (Starlink, OneWeb, Kuiper, GPS, Galileo, Iridium…) to highlight only its satellites on the globe and filter the list to them. The side panel then shows the operator, the altitude range and the main orbital shells (for Starlink: 53°, 43°, 97° and 70°). Members are recognised from catalog names, and debris such as `IRIDIUM 33 DEB` is left out. Links like `/?constellation=starlink` open straight to one.
-- **Timeline.** Play, pause, change speed or drag through the forecast window. Medium and higher conjunctions are marked on the slider.
+- **Re-entry watch.** The Re-entries tab lists objects predicted to come down within 24 h, 7 days, 30 days, 90 days or a year, grouped by urgency ("probably down already", "window open now", next 24 hours…). They are coloured by urgency on the globe while everything else fades. The side panel shows when they fall, a per-day histogram, the next re-entry and a breakdown by object type. With the catalog snapshot in `data/raw`, the 7-day view lists 33 objects and the 30-day view 143. Links like `/?reentries=7` open straight to it.
+- **Orbital decay.** Every selected object gets a lifetime estimate: the predicted re-entry time with its window, a perigee/apogee decay chart, the drag source and Cd·A/m. Objects above about 2,000 km are marked as outside the drag zone.
+- **Timeline.** Play, pause, change speed or drag through the forecast window. Medium and higher conjunctions are marked on the slider, and re-entries inside the window are marked with ▼ above it.
 - **Object details.** Live altitude, speed and sub-point; orbital elements and their age at the displayed time; risk analysis with settings.
 
 The Earth texture is loaded from the unpkg CDN; without it the globe falls back to a plain colour.
@@ -57,6 +69,10 @@ The Earth texture is loaded from the unpkg CDN; without it the globe falls back 
 **Full report.** Sortable and filterable by level, type, name or NORAD ID, with JSON and CSV export.
 
 ![Conjunction risk report table](docs/screenshots/report.png)
+
+**Re-entry watch.** Objects about to fall back are coloured by urgency on the globe. Selecting one shows its predicted re-entry, window and decay curve; the ▼ marks on the timeline are re-entries inside the forecast window.
+
+![Re-entry watch: STARLINK-2019 predicted to re-enter in about 6 hours, with its decay curve and window](docs/screenshots/reentry.png)
 
 ## Run
 
@@ -108,11 +124,13 @@ Environment variables:
 | GET | `/api/catalog?q=&limit=&type=&constellation=` | Search by name or NORAD ID; `type` is PAYLOAD, DEBRIS, ROCKET_BODY or UNKNOWN; `constellation` is a key from `/api/constellations` |
 | GET | `/api/constellations` | Constellations found in the catalog, with operator, purpose and member count |
 | GET | `/api/constellations/<key>` | One constellation's NORAD IDs, altitude range and main orbital shells |
+| GET | `/api/reentries?days=` | Objects predicted to re-enter within `days` (default 30, at most 365) of the forecast start, soonest first, with window, status and method |
 | GET | `/api/catalog/status` | Catalog size, TLE epochs and age, object types, forecast start |
 | GET | `/api/config` | Default settings, limits and thresholds |
 | GET | `/api/satellite/<id>` | Satellite metadata and orbital elements |
 | GET | `/api/satellite/<id>/track?t=` | Orbit ring and Earth-relative path around time `t` (Unix seconds), in Earth-fixed km |
 | GET | `/api/satellite/<id>/state?t=` | Earth-fixed position, latitude/longitude/altitude and speed at `t` |
+| GET | `/api/satellite/<id>/decay` | Orbital lifetime estimate (up to 100 years) with its window and perigee/apogee decay curve |
 | GET | `/api/catalog/index` | NORAD IDs and object types, in the same order as `positions.bin` |
 | GET | `/api/positions.bin?t=` | Every object's Earth-fixed position and velocity at `t`: little-endian float32, 6 values per object, NaN where SGP4 fails |
 | POST | `/api/catalog/reload` | Re-read the catalog file from disk |
@@ -139,6 +157,7 @@ src/ingest.py            TLE parsing (2LE/3LE, alpha-5), object type, epochs, Ce
 src/propagate.py         UTC grids, vectorised SGP4
 src/conjunction_math.py  bracket detection, TCA refinement, RTN, Pc
 src/constellations.py    constellation definitions, name matching, shell summary
+src/reentry.py           drag decay model, ṅ/B* calibration, re-entry prediction
 src/screening.py         broad + narrow phase, encounter tracks
 src/risk.py              five-level classification, JSON/CSV export
 src/pipeline.py          shared analysis used by the CLI and the server
@@ -146,7 +165,8 @@ web/server.py            Flask API with background jobs
 web/static/css/app.css   dashboard theme
 web/static/js/           core (catalog, details), globe (Three.js views), timeline (clock,
                          positions, overlays), constellations (picker, highlight, summary),
-                         results (analysis, conjunctions, report), modal
+                         reentry (watch list, decay chart), results (analysis, conjunctions,
+                         report), modal
 tests/                   pytest suite
 ```
 
