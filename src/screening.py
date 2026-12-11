@@ -28,14 +28,18 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
+from src import objects
 from src.conjunction_math import (
-    assumed_sigma_rtn,
     bracket_lower_bound,
     covariance_eci,
-    estimate_pc,
+    encounter_plane,
     find_minimum_brackets,
+    max_pc,
+    pc_2d,
     refine_tca,
     rtn_components,
+    sigma_rtn,
+    tle_covariance_rtn,
 )
 from src.ingest import SatRecord
 from src.propagate import (
@@ -68,10 +72,16 @@ class ConjunctionEvent:
     radial_km: float = 0.0
     intrack_km: float = 0.0
     crosstrack_km: float = 0.0
-    pc: float = 0.0                    # estimated, assumed covariance
+    pc: float = 0.0                    # estimated, modelled covariance
     tle_age_days: float = 0.0          # worse of the two objects, at TCA
     hours_from_start: float = 0.0
     object_type: str = "UNKNOWN"
+    pc_max: float = 0.0                # Alfano maximum over covariance scaling
+    dilution: bool = False             # Pc low because of large uncertainty
+    hbr_m: float = 0.0                 # combined hard-body radius
+    hbr_source: str = ""
+    sigma_rtn_km: Tuple[float, float, float] = (0.0, 0.0, 0.0)   # combined, primary's RTN
+    encounter: Optional[Dict] = None   # encounter-plane miss and covariance, for plots
 
 
 @dataclass
@@ -170,7 +180,6 @@ def screen_conjunctions(
     """Find every close approach under *threshold_km* in the window."""
     config = config or {}
     cov_cfg = config.get("covariance", {})
-    hbr_km = cov_cfg.get("hard_body_radius_m", 20.0) / 1000.0
     accel_guard = config.get("screening", {}).get("relative_accel_guard_ms2", 20.0) / 1000.0
 
     stats = ScreeningStats(candidates=len(candidates))
@@ -235,7 +244,7 @@ def screen_conjunctions(
                 stats.refined += 1
                 if ap is None or ap.distance_km >= threshold_km:
                     continue
-                events.append(_build_event(input_sat, sat, ap, start_jd, cov_cfg, hbr_km))
+                events.append(_build_event(input_sat, sat, ap, start_jd, cov_cfg))
 
         done = min(c0 + chunk_size, total)
         report("narrow_phase", done / max(total, 1))
@@ -254,18 +263,72 @@ def screen_conjunctions(
     return events, stats
 
 
+def hard_body_radius_km(sat_a: SatRecord, sat_b: SatRecord, cov_cfg: Dict) -> Tuple[float, str]:
+    """Combined hard-body radius (km) and where it came from.
+
+    ``covariance.hard_body_radius_m`` in the settings: a number fixes it,
+    ``auto`` (default) sums the two objects' sizes (src/objects.py).
+    """
+    fixed = (cov_cfg or {}).get("hard_body_radius_m", "auto")
+    if isinstance(fixed, (int, float)) and not isinstance(fixed, bool):
+        return float(fixed) / 1000.0, "settings"
+    metres, source = objects.hard_body_radius_m(sat_a, sat_b)
+    return metres / 1000.0, source
+
+
+def combined_covariance(sat_a: SatRecord, sat_b: SatRecord, r_a, v_a, r_b, v_b,
+                        tca_jd: float, cov_cfg: Dict) -> np.ndarray:
+    """Sum of both objects' modelled position covariances at TCA (TEME, km²)."""
+    return (covariance_eci(r_a, v_a, tle_covariance_rtn(sat_a, tca_jd - sat_a.epoch_jd, cov_cfg))
+            + covariance_eci(r_b, v_b, tle_covariance_rtn(sat_b, tca_jd - sat_b.epoch_jd, cov_cfg)))
+
+
+def collision_geometry(sat_a: SatRecord, sat_b: SatRecord, r_a, v_a, r_b, v_b,
+                       tca_jd: float, cov_cfg: Dict) -> Dict:
+    """Encounter plane, Pc, maximum Pc and hard-body radius of one approach."""
+    r_a, v_a, r_b, v_b = (np.asarray(x, dtype=float) for x in (r_a, v_a, r_b, v_b))
+    cov = combined_covariance(sat_a, sat_b, r_a, v_a, r_b, v_b, tca_jd, cov_cfg)
+    hbr_km, hbr_src = hard_body_radius_km(sat_a, sat_b, cov_cfg)
+    plane = encounter_plane(r_b - r_a, v_b - v_a, cov)
+    out = {"cov": cov, "plane": plane, "hbr_km": hbr_km, "hbr_source": hbr_src,
+           "sigma_rtn_km": sigma_rtn(r_a, v_a, cov), "pc": 0.0, "pc_max": 0.0, "dilution": False}
+    if plane is not None:
+        out["pc"] = pc_2d(plane.miss, plane.cov, hbr_km)
+        mx = max_pc(plane.miss, plane.cov, hbr_km)
+        out.update(pc_max=max(mx.pc_max, out["pc"]), dilution=mx.dilution, k_star=mx.k_star)
+    return out
+
+
+def approach_near(sat_a: SatRecord, sat_b: SatRecord, tca: datetime, search_s: float = 30.0):
+    """Re-find the closest approach within ±*search_s* of a reported TCA
+    (the reported time is rounded to the millisecond)."""
+    from src.propagate import datetime_to_jd
+    jd, fr = datetime_to_jd(tca)
+    rec_a = satrec_from_lines(sat_a.line1, sat_a.line2)
+    rec_b = satrec_from_lines(sat_b.line1, sat_b.line2)
+    half = search_s / SECONDS_PER_DAY
+
+    def rdot(f):
+        ea, ra, va = rec_a.sgp4(jd, f)
+        eb, rb, vb = rec_b.sgp4(jd, f)
+        return np.dot(np.subtract(rb, ra), np.subtract(vb, va)) if not (ea or eb) else np.nan
+
+    lo, hi = rdot(fr - half), rdot(fr + half)
+    if lo < 0 <= hi:
+        return refine_tca(rec_a, rec_b, jd, fr - half, fr + half)
+    return refine_tca(rec_a, rec_b, jd, fr, fr)
+
+
 def _build_event(input_sat: SatRecord, cand: SatRecord, ap, start_jd: float,
-                 cov_cfg: Dict, hbr_km: float) -> ConjunctionEvent:
+                 cov_cfg: Dict) -> ConjunctionEvent:
     tca_jd = ap.jd + ap.fr
     r_rel = ap.r_b - ap.r_a
-    v_rel = ap.v_b - ap.v_a
     radial, intrack, cross = rtn_components(ap.r_a, ap.v_a, r_rel)
 
     age_a = tca_jd - input_sat.epoch_jd
     age_b = tca_jd - cand.epoch_jd
-    cov = (covariance_eci(ap.r_a, ap.v_a, assumed_sigma_rtn(age_a, cov_cfg))
-           + covariance_eci(ap.r_b, ap.v_b, assumed_sigma_rtn(age_b, cov_cfg)))
-    pc = estimate_pc(r_rel, v_rel, cov, hbr_km)
+    geo = collision_geometry(input_sat, cand, ap.r_a, ap.v_a, ap.r_b, ap.v_b, tca_jd, cov_cfg)
+    plane = geo["plane"]
 
     return ConjunctionEvent(
         candidate=cand,
@@ -276,10 +339,20 @@ def _build_event(input_sat: SatRecord, cand: SatRecord, ap, start_jd: float,
         radial_km=round(radial, 4),
         intrack_km=round(intrack, 4),
         crosstrack_km=round(cross, 4),
-        pc=float(f"{pc:.3e}"),
+        pc=float(f"{geo['pc']:.3e}"),
         tle_age_days=round(max(abs(age_a), abs(age_b)), 2),
         hours_from_start=round((tca_jd - start_jd) * 24.0, 3),
         object_type=cand.object_type,
+        pc_max=float(f"{geo['pc_max']:.3e}"),
+        dilution=bool(geo["dilution"]),
+        hbr_m=round(geo["hbr_km"] * 1000.0, 2),
+        hbr_source=geo["hbr_source"],
+        sigma_rtn_km=tuple(round(float(x), 4) for x in geo["sigma_rtn_km"]),
+        encounter=None if plane is None else {
+            "miss_km": [round(float(x), 5) for x in plane.miss],
+            "cov_km2": [[round(float(x), 8) for x in row] for row in plane.cov],
+            "k_star": round(float(geo.get("k_star", 1.0)), 4),
+        },
     )
 
 

@@ -49,3 +49,11 @@ def test_thresholds_come_from_config():
 
 def test_levels_order():
     assert LEVELS == ["CRITICAL", "HIGH", "MEDIUM", "LOW", "NEGLIGIBLE"]
+
+
+def test_dilution_adds_a_reason_without_changing_the_level():
+    plain = assess(20.0, 1e-9, 3.0, 5.0, 1.0, {})
+    diluted = assess(20.0, 1e-9, 3.0, 5.0, 1.0, {}, pc_max=3e-5, dilution=True)
+    assert plain["risk_level"] == diluted["risk_level"] == "LOW"
+    assert any("Dilution region" in r for r in diluted["reasons"])
+    assert not any("Dilution region" in r for r in plain["reasons"])

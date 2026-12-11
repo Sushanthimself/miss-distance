@@ -162,3 +162,67 @@ def test_satellite_decay(client):
     far = client.get(f"/api/satellite/{gps['norad_id']}/decay").get_json()
     assert far["lifetime_days"] is None and far["method"] == "none"
     assert client.get("/api/satellite/1/decay").status_code == 404
+
+
+def test_decay_has_atmosphere_and_ground_track(client):
+    soon = client.get("/api/reentries?days=1").get_json()["objects"][-1]
+    d = client.get(f"/api/satellite/{soon['norad_id']}/decay").get_json()
+    assert "NRLMSIS" in d["atmosphere"]["model"] or "CIRA" in d["atmosphere"]["model"]
+    assert d["f107"]["epoch"] > 50 and len(d["f107"]["series"]) == 60
+    g = d["ground_track"]
+    radius = [sum(c * c for c in p) ** 0.5 for p in g["ecef_km"]]
+    assert all(6400 < r < 6900 for r in radius)                    # inside the last few hundred km
+    lat = [abs(p[2]) / r for p, r in zip(g["ecef_km"], radius)]
+    import math
+    assert max(lat) <= math.sin(math.radians(g["lat_limit_deg"])) + 1e-3
+    assert d["window_start_unix"] - 1 <= g["start_unix"] < g["end_unix"] <= d["window_end_unix"] + 1
+
+
+def _top_event(client):
+    r = client.post("/api/analyze/62301?sync=1", json={"settings": {"forecast_hours": 24}})
+    return r.get_json()["result"]["events"][0]
+
+
+def test_avoidance_endpoint(client):
+    ev = _top_event(client)
+    base = f"/api/avoidance/62301/{ev['candidate_norad']}?tca={ev['tca_utc']}"
+    assert client.get(base).status_code == 400                     # no target
+    assert client.get(base + "&target_km=5&target_pc=1e-5").status_code == 400
+    assert client.get(base + "&target_km=-1").status_code == 400
+    d = client.get(base + f"&target_km={ev['min_distance_km'] + 2}").get_json()
+    assert d["curve"][d["suggested"]]["miss_km"] == pytest.approx(ev["min_distance_km"] + 2, rel=1e-3)
+    assert all(p["dv_ms"] > 0 for p in d["curve"])
+    assert client.get(f"/api/avoidance/62301/1?tca={ev['tca_utc']}&target_km=5").status_code == 404
+
+
+def test_breakup_endpoint(client):
+    ev = _top_event(client)
+    base = f"/api/breakup/62301/{ev['candidate_norad']}?tca={ev['tca_utc']}"
+    d = client.get(base).get_json()
+    assert d["catastrophic"] and d["energy_j_per_g"] > 40
+    assert d["counts"][">1mm"] > d["counts"][">1cm"] > d["counts"][">10cm"] > 100
+    assert sum(d["fates"].values()) == pytest.approx(d["counts"][">10cm"], rel=1e-6)
+    assert len(d["fragments"]["a_km"]) == d["represented"] == len(d["gabbard"])
+    again = client.get(base).get_json()
+    assert again["fragments"]["a_km"] == d["fragments"]["a_km"]    # seeded: same cloud every time
+    light = client.get(base + "&mass_a=1&mass_b=1").get_json()
+    assert light["masses"]["a"]["source"] == "given" and light["counts"][">10cm"] < d["counts"][">10cm"]
+    assert client.get(base + "&mass_a=-3").status_code == 400
+    assert client.get(f"/api/breakup/62301/{ev['candidate_norad']}").status_code == 400
+
+
+def test_environment_endpoints(client):
+    d = client.get("/api/environment").get_json()
+    assert len(d["mid_km"]) == len(d["collisions_per_year"]) == len(d["edges_km"]) - 1
+    assert d["total_collisions_per_year"] > 0 and d["mean_years_between_collisions"] > 0
+    o = client.get("/api/satellite/25544/environment").get_json()
+    assert o["covered"] and o["collisions_per_year"] > 0 and o["radius_source"] == "family"
+    assert client.get("/api/satellite/1/environment").status_code == 404
+
+
+def test_sun_endpoint(client):
+    d = client.get("/api/satellite/62301/sun?t=1786291260").get_json()
+    assert d["state"] in ("SUNLIT", "PENUMBRA", "UMBRA") and -90 <= d["beta_deg"] <= 90
+    assert 0 <= d["eclipse_fraction"] <= 0.5 and d["next_entry_unix"] > 1786291260
+    assert client.get("/api/satellite/62301/sun?t=soon").status_code == 400
+    assert client.get("/api/satellite/1/sun").status_code == 404

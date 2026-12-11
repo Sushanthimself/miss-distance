@@ -82,6 +82,7 @@ function fitConstellation() {
 }
 
 function clearTool() {
+  if (typeof clearDebrisCloud === 'function' && clearDebrisCloud()) return;
   if (selectedNorad) clearSelection();
   else if (typeof reShown !== 'undefined' && reShown) showTab('catalog');
   else if (activeConst) setConstellation('');

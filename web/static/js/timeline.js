@@ -192,6 +192,7 @@ function onSelectionChanged(sat) {
   selTrack = null;
   clearEncounter();
   earthView.ring.visible = earthView.path.visible = false;
+  earthView.setReentryGround(null);
   earthView.setMarker(earthView.marker, null);
   $('satLabel').hidden = true;
   lastStateFetch = 0;
@@ -374,7 +375,8 @@ function frame(now) {
     $('nowBtn').classList.toggle('idle', !live);
     let caption = (typeof reCaption === 'function' && reCaption())
       || (activeConst ? `${activeConst.label} · ${activeConst.count.toLocaleString()} satellites` : 'Current prediction');
-    if (encounter) caption = `Close approach · ${encounter.ev.candidate_name}`;
+    if (typeof debrisCaption === 'function' && debrisCaption()) caption = debrisCaption();
+    else if (encounter) caption = `Close approach · ${encounter.ev.candidate_name}`;
     else if (!sim.playing) caption = `Paused · T${frac >= 0 ? '+' : ''}${(frac * windowHours).toFixed(2)} h`;
     else if (!live) caption = `Forecast · T${frac >= 0 ? '+' : ''}${(frac * windowHours).toFixed(2)} h · ${sim.speed}×`;
     setText('viewCaption', caption);
@@ -397,6 +399,7 @@ function renderTimelineMarks(data) {
 function initGlobe() {
   earthView = new EarthView($('globeCanvas'));
   earthView.onFrame(frame);
+  initSunLighting(earthView);
   earthView.onPick = (idx) => {
     if (!catalogIndex) return;
     selectSatellite(catalogIndex.norad_ids[idx]);

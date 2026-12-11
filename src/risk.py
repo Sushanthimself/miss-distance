@@ -60,8 +60,13 @@ def _fmt_pc(pc: float) -> str:
 
 
 def assess(miss_km: float, pc: float, radial_km: float, hours_to_tca: float,
-           tle_age_days: float, config: Optional[Dict] = None) -> Dict:
-    """Classify a single encounter. Pure function, easy to test."""
+           tle_age_days: float, config: Optional[Dict] = None,
+           pc_max: float = 0.0, dilution: bool = False) -> Dict:
+    """Classify a single encounter. Pure function, easy to test.
+
+    *pc_max* and *dilution* (from the maximum-Pc analysis) do not change the
+    level; they add a warning when a low Pc only reflects a large uncertainty.
+    """
     cfg = _level_cfg(config or {})
     mod = cfg["modifiers"]
     reasons: List[str] = []
@@ -109,6 +114,12 @@ def assess(miss_km: float, pc: float, radial_km: float, hours_to_tca: float,
     else:
         confidence = "HIGH"
 
+    if dilution and pc_max > pc and pc_max >= cfg["medium"]["pc"]:
+        reasons.append(
+            f"Dilution region: Pc {_fmt_pc(pc)} is low because the positions are uncertain, "
+            f"not because the paths are far apart; with better tracking it could reach {_fmt_pc(pc_max)}"
+        )
+
     s_dist = 100.0 * math.exp(-miss_km / 10.0)
     s_pc = 0.0 if pc <= 0 else max(0.0, min(100.0, (math.log10(pc) + 10.0) / 7.0 * 100.0))
     score = round(max(s_dist, s_pc), 1)
@@ -126,7 +137,7 @@ def classify_risk(events: List[ConjunctionEvent], config: Dict) -> List[Dict]:
     classified: List[Dict] = []
     for ev in events:
         a = assess(ev.min_distance_km, ev.pc, ev.radial_km, ev.hours_from_start,
-                   ev.tle_age_days, config)
+                   ev.tle_age_days, config, pc_max=ev.pc_max, dilution=ev.dilution)
         classified.append({
             "candidate_norad": ev.candidate.norad_id,
             "candidate_name": ev.candidate.name,
@@ -139,6 +150,12 @@ def classify_risk(events: List[ConjunctionEvent], config: Dict) -> List[Dict]:
             "intrack_km": ev.intrack_km,
             "crosstrack_km": ev.crosstrack_km,
             "pc": ev.pc,
+            "pc_max": ev.pc_max,
+            "dilution": ev.dilution,
+            "hbr_m": ev.hbr_m,
+            "hbr_source": ev.hbr_source,
+            "sigma_rtn_km": list(ev.sigma_rtn_km),
+            "encounter": ev.encounter,
             "tle_age_days": ev.tle_age_days,
             **a,
         })
@@ -157,8 +174,8 @@ def count_levels(classified: List[Dict]) -> Dict[str, int]:
 _CSV_FIELDS = [
     "input_norad", "input_name", "candidate_norad", "candidate_name", "object_type",
     "tca_utc", "hours_from_start", "min_distance_km", "relative_velocity_kms",
-    "radial_km", "intrack_km", "crosstrack_km", "pc", "tle_age_days",
-    "risk_level", "score", "confidence", "reasons",
+    "radial_km", "intrack_km", "crosstrack_km", "pc", "pc_max", "dilution", "hbr_m",
+    "tle_age_days", "risk_level", "score", "confidence", "reasons",
 ]
 
 
@@ -182,5 +199,6 @@ def export_csv(classified: List[Dict], input_sat: SatRecord, path: str) -> str:
         writer = csv.DictWriter(f, fieldnames=_CSV_FIELDS)
         writer.writeheader()
         for row in _rows(classified, input_sat):
-            writer.writerow({**row, "reasons": " | ".join(row["reasons"])})
+            writer.writerow({k: (" | ".join(v) if k == "reasons" else v)
+                             for k, v in row.items() if k in _CSV_FIELDS})
     return str(Path(path).resolve())

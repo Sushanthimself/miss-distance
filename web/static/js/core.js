@@ -232,6 +232,8 @@ async function selectSatellite(noradId, satOverride = null) {
   renderDetails(sat);
   renderRiskSummary();
   if (typeof loadDecay === 'function') loadDecay(selectedNorad);
+  if (typeof loadObjectEnvironment === 'function') loadObjectEnvironment(selectedNorad);
+  if (typeof loadSun === 'function') { sunReport = null; $('sunBox').innerHTML = '<div class="fine">Computing…</div>'; loadSun(selectedNorad); }
   if (typeof onSelectionChanged === 'function') onSelectionChanged(sat);
 }
 
@@ -267,6 +269,7 @@ function renderDetails(sat) {
     ['Constellation', sat.constellation
       ? `<button class="link" type="button" onclick="setConstellation('${sat.constellation}')" title="Show every ${escapeHtml(sat.constellation_label)} satellite">${escapeHtml(sat.constellation_label)} ›</button>`
       : '—'],
+    ...(sat.physical && sat.physical.ops_status ? [['Status', escapeHtml(sat.physical.ops_status)]] : []),
     ['Altitude', '—', 'dAlt'],
     ['Speed', '—', 'dSpeed'],
     ['Sub-point', '—', 'dSubpoint'],
@@ -285,8 +288,21 @@ function renderDetails(sat) {
     ['Mean anomaly', sat.mean_anomaly_deg != null ? `${sat.mean_anomaly_deg.toFixed(4)}°` : '—'],
     ['B* drag term', sat.bstar != null ? sat.bstar.toExponential(4) : '—'],
     ['Revolution #', sat.rev_number ?? '—'],
+    ...physicalRows(sat.physical),
   ]);
   updateElementsAge();
+}
+
+function physicalRows(p) {
+  if (!p) return [];
+  const src = (s, fam) => `<span class="dim">${fam ? escapeHtml(fam) : escapeHtml(s)}${fam ? '' : ' estimate'}</span>`;
+  const mass = p.mass_kg >= 1000 ? `${Math.round(p.mass_kg).toLocaleString()} kg` : `${+p.mass_kg.toPrecision(3)} kg`;
+  return [
+    ['Size (radius)', `${+p.radius_m.toPrecision(3)} m<br>${p.radius_source === 'RCS'
+      ? `<span class="dim">from radar cross-section ${p.rcs_m2.toPrecision(3)} m²</span>` : src(p.radius_source, p.family)}`],
+    ['Mass', `${mass}<br>${src(p.mass_source === 'RCS' ? 'size' : p.mass_source, p.family)}`],
+    ...(p.launch_date ? [['Launched', p.launch_date + (p.owner ? ` · ${escapeHtml(p.owner)}` : '')]] : []),
+  ];
 }
 
 // Elements age relative to the displayed (simulated) time

@@ -199,7 +199,17 @@
                   <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
                 </svg>
               </button>
-              <button type="button" onclick="clearTool()" title="Clear selection, constellation or re-entry view" aria-label="Clear selection, constellation or re-entry view">
+              <button type="button" id="sunBtn" class="active" aria-pressed="true" onclick="setSunlight(!sunOn)" title="Sunlight: day and night on the Earth, objects in its shadow dimmed" aria-label="Sunlight and shadow">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                  <circle cx="12" cy="12" r="4" /><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" />
+                </svg>
+              </button>
+              <button type="button" onclick="openEnvModal()" title="Debris environment: density and collision rate by altitude" aria-label="Debris environment">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                  <path d="M4 20V10M9 20V4M14 20v-8M19 20v-5" /><path d="M2.5 20h19" />
+                </svg>
+              </button>
+              <button type="button" onclick="clearTool()" title="Clear debris cloud, selection, constellation or re-entry view" aria-label="Clear debris cloud, selection, constellation or re-entry view">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
                   <circle cx="12" cy="12" r="8" /><path d="m6.5 17.5 11-11" />
                 </svg>
@@ -209,12 +219,18 @@
             <div class="sat-label" id="satLabel" hidden></div>
             <div class="sat-label secondary" id="satLabel2" hidden></div>
             <div class="globe-loading" id="globeLoading">Loading positions…</div>
+            <div class="debris-banner" id="debrisBanner" hidden>
+              <span>Hypothetical collision · fragments from the NASA standard breakup model</span>
+              <button type="button" onclick="clearDebrisCloud()">Clear ×</button>
+            </div>
           </div>
           <div class="legend">
             <span class="lg" style="--c:var(--type-payload)">Payload</span>
             <span class="lg" style="--c:var(--type-debris)">Debris</span>
             <span class="lg" style="--c:var(--type-rocket)">Rocket body</span>
             <span class="lg" style="--c:var(--type-unknown)">Unclassified</span>
+            <span class="lg" id="lgDebris" style="--c:#ff6b3d" hidden>Simulated fragments</span>
+            <span class="lg lg-shadow" id="lgShadow" style="--c:#244935">In Earth's shadow (dimmed)</span>
           </div>
           <div class="globe-foot">
             <span id="sampleCount">— position samples</span>
@@ -281,6 +297,16 @@
               <div id="decayBox"><div class="fine">Estimating…</div></div>
             </div>
 
+            <div class="section" id="sunSection">
+              <div class="section-head"><span>Sunlight</span><span class="tag">CONICAL SHADOW</span></div>
+              <div id="sunBox"><div class="fine">Computing…</div></div>
+            </div>
+
+            <div class="section" id="envSection">
+              <div class="section-head"><span>Background collision rate</span><span class="tag">SHELL MODEL</span></div>
+              <div id="envBox"><div class="fine">Estimating…</div></div>
+            </div>
+
             <div class="section">
               <div class="section-head"><span>Collision risk</span><span class="tag">SGP4 · EST. PC</span></div>
               <div class="risk-actions">
@@ -319,7 +345,7 @@
 
   <footer class="footer">
     <span>Kessler Lookout · SGP4 propagation of public two-line elements</span>
-    <span>Not for operational spacecraft decisions. Pc uses an assumed covariance.</span>
+    <span>Not for operational spacecraft decisions. Pc uses a modelled covariance.</span>
   </footer>
 
   <!-- ===================================================== EVENT MODAL -->
@@ -374,6 +400,7 @@
                 <th data-sort="radial_km" class="num">Radial (km)</th>
                 <th data-sort="relative_velocity_kms" class="num">V<sub>rel</sub> (km/s)</th>
                 <th data-sort="pc" class="num">Est. Pc</th>
+                <th data-sort="pc_max" class="num" title="Largest Pc for any size of the uncertainty (Alfano)">Max Pc</th>
                 <th data-sort="tle_age_days" class="num">TLE age (d)</th>
               </tr>
             </thead>
@@ -386,6 +413,17 @@
   </div>
 
   <!-- ===================================================== TLE MODAL -->
+  <div class="modal-backdrop" id="envModal" onclick="closeEnvModal(event)">
+    <div class="modal-card modal-wide" onclick="event.stopPropagation()" role="dialog" aria-modal="true"
+      aria-labelledby="envTitle">
+      <div class="modal-header">
+        <div class="modal-title" id="envTitle">Debris environment · catalogued objects, 200–2,000 km</div>
+        <button class="modal-close" type="button" onclick="closeEnvModal()" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body" id="envBody"></div>
+    </div>
+  </div>
+
   <div class="modal-backdrop" id="tleModal" onclick="closeTleModal(event)">
     <div class="modal-card" onclick="event.stopPropagation()" role="dialog" aria-modal="true" aria-labelledby="tleTitle">
       <div class="modal-header">
@@ -416,12 +454,15 @@
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="{{ url_for('static', filename='js/core.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/sun.js') }}"></script>
   <script src="{{ url_for('static', filename='js/globe.js') }}"></script>
   <script src="{{ url_for('static', filename='js/timeline.js') }}"></script>
   <script src="{{ url_for('static', filename='js/constellations.js') }}"></script>
   <script src="{{ url_for('static', filename='js/reentry.js') }}"></script>
   <script src="{{ url_for('static', filename='js/results.js') }}"></script>
   <script src="{{ url_for('static', filename='js/modal.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/debris.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/environment.js') }}"></script>
   <script src="{{ url_for('static', filename='js/main.js') }}"></script>
 </body>
 

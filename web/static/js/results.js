@@ -131,8 +131,12 @@ function riskBadge(level, extra = '') {
   return `<span class="risk-badge ${level}" ${extra}>${level}</span>`;
 }
 
+// Below 1e-20 a Gaussian error model is far outside where it holds, so the
+// exact figure means nothing.
+const PC_FLOOR = 1e-20;
+
 function fmtPc(pc) {
-  if (!pc) return '<span class="muted">&lt;1e-300</span>';
+  if (!pc || pc < PC_FLOOR) return '<span class="muted">&lt;1e-20</span>';
   return pc.toExponential(1);
 }
 
@@ -236,7 +240,7 @@ function openReportModal() {
      <span>Window: ${d.window_start_utc} + ${d.forecast_hours} h</span>
      <span>Reported under ${d.threshold_km} km</span>
      ${d.skipped_objects ? `<span>Not propagated: ${d.skipped_objects}</span>` : ''}
-     <span>Pc is estimated from assumed TLE covariance</span>`;
+     <span>Pc uses a modelled TLE covariance · max Pc: worst case over its size · d: dilution region</span>`;
   $('reportModal').classList.add('visible');
 }
 
@@ -288,7 +292,7 @@ function renderResultsTable(data) {
   });
   const tbody = $('resultsBody');
   if (!rows.length) {
-    tbody.innerHTML = '<tr><td colspan="11" class="empty-row">No matching conjunction events</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="12" class="empty-row">No matching conjunction events</td></tr>';
     return;
   }
   const MAX = 500;
@@ -305,9 +309,10 @@ function renderResultsTable(data) {
       <td class="num">${ev.radial_km.toFixed(3)}</td>
       <td class="num">${ev.relative_velocity_kms.toFixed(2)}</td>
       <td class="num">${fmtPc(ev.pc)}</td>
+      <td class="num">${fmtPc(ev.pc_max)}${ev.dilution ? '<span class="conf-flag" title="Dilution region: Pc is low because of the uncertainty">d</span>' : ''}</td>
       <td class="num">${ev.tle_age_days.toFixed(1)}</td>
     </tr>`).join('') + (rows.length > MAX
-      ? `<tr><td colspan="11" class="empty-row">Showing ${MAX} of ${rows.length}. Narrow the filter or export to see all.</td></tr>` : '');
+      ? `<tr><td colspan="12" class="empty-row">Showing ${MAX} of ${rows.length}. Narrow the filter or export to see all.</td></tr>` : '');
 }
 
 function initTableSorting() {
@@ -335,7 +340,7 @@ function downloadExport(type) {
   } else {
     const cols = ['candidate_norad', 'candidate_name', 'object_type', 'tca_utc', 'hours_from_start',
       'min_distance_km', 'relative_velocity_kms', 'radial_km', 'intrack_km', 'crosstrack_km',
-      'pc', 'tle_age_days', 'risk_level', 'score', 'confidence', 'reasons'];
+      'pc', 'pc_max', 'dilution', 'hbr_m', 'tle_age_days', 'risk_level', 'score', 'confidence', 'reasons'];
     const q = (v) => {
       const s = Array.isArray(v) ? v.join(' | ') : String(v ?? '');
       return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;

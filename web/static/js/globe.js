@@ -7,6 +7,25 @@
 
 const R_EARTH_KM = 6378.137;
 const EARTH_TEXTURE_URL = 'https://unpkg.com/three-globe@2.31.1/example/img/earth-blue-marble.jpg';
+const EARTH_NIGHT_URL = 'https://unpkg.com/three-globe@2.31.1/example/img/earth-night.jpg';
+
+// Day/night Earth: the day texture lit by the Sun, city lights on the night side
+const EARTH_DN_VERTEX = `
+  varying vec2 vUv; varying vec3 vN;
+  void main() { vUv = uv; vN = normalize((modelMatrix * vec4(position, 0.0)).xyz);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+const EARTH_DN_FRAGMENT = `
+  uniform sampler2D dayTex; uniform sampler2D nightTex; uniform float hasDay; uniform float hasNight;
+  uniform vec3 sunDir; varying vec2 vUv; varying vec3 vN;
+  void main() {
+    float l = dot(normalize(vN), sunDir);
+    vec3 base = hasDay > 0.5 ? texture2D(dayTex, vUv).rgb : vec3(0.11, 0.23, 0.34);
+    vec3 lights = hasNight > 0.5 ? texture2D(nightTex, vUv).rgb : vec3(0.0);
+    float day = smoothstep(-0.08, 0.10, l);
+    vec3 dayc = base * (0.62 + 0.55 * max(l, 0.0));
+    vec3 nightc = base * 0.17 + lights * vec3(1.0, 0.86, 0.62) * 0.85;
+    gl_FragColor = vec4(mix(nightc, dayc, day), 1.0);
+  }`;
 const TYPE_COLORS = { P: 0x6fe3a5, D: 0xf5a524, R: 0xb69cf0, U: 0x93a1b3 };
 
 function ecefToScene(p, out = new THREE.Vector3()) {
@@ -54,16 +73,33 @@ class EarthView {
     this.headlight = new THREE.DirectionalLight(0xffffff, 0.55);
     this.scene.add(this.headlight);
 
-    // Earth
+    // Sun direction (scene coordinates) and shadow switch, shared by the Earth and every dot layer
+    this.sunUniforms = { sunDir: { value: new THREE.Vector3(1, 0, 0) }, shadowOn: { value: 1.0 } };
+
+    // Earth: flat-lit (headlight) or day/night
     const earthMat = new THREE.MeshPhongMaterial({ color: 0x1d3b57, shininess: 6, specular: 0x111111 });
+    this.earthFlat = earthMat;
+    this.earthDayNight = new THREE.ShaderMaterial({
+      uniforms: { dayTex: { value: null }, nightTex: { value: null }, hasDay: { value: 0 }, hasNight: { value: 0 },
+        sunDir: this.sunUniforms.sunDir },
+      vertexShader: EARTH_DN_VERTEX, fragmentShader: EARTH_DN_FRAGMENT,
+    });
     this.earth = new THREE.Mesh(new THREE.SphereGeometry(1, 96, 64), earthMat);
     this.scene.add(this.earth);
-    new THREE.TextureLoader().setCrossOrigin('anonymous').load(EARTH_TEXTURE_URL, (tex) => {
+    const loader = new THREE.TextureLoader().setCrossOrigin('anonymous');
+    loader.load(EARTH_TEXTURE_URL, (tex) => {
       tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
       earthMat.map = tex;
       earthMat.color.set(0xffffff);
       earthMat.needsUpdate = true;
+      this.earthDayNight.uniforms.dayTex.value = tex;
+      this.earthDayNight.uniforms.hasDay.value = 1;
     }, undefined, () => console.warn('Earth texture unavailable; using a plain globe'));
+    loader.load(EARTH_NIGHT_URL, (tex) => {
+      tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+      this.earthDayNight.uniforms.nightTex.value = tex;
+      this.earthDayNight.uniforms.hasNight.value = 1;
+    }, undefined, () => console.warn('Night-lights texture unavailable'));
 
     // Atmosphere rim
     const atmo = new THREE.Mesh(new THREE.SphereGeometry(1.03, 64, 48), new THREE.ShaderMaterial({
@@ -92,6 +128,20 @@ class EarthView {
     this.encA.visible = this.encB.visible = false;
     this.encA.frustumCulled = this.encB.frustumCulled = false;
     this.scene.add(this.encA, this.encB);
+
+    // Re-entry: nominal last-orbit ground track and the ±inclination band it can fall in
+    this.reTrack = new THREE.Line(new THREE.BufferGeometry(), lineMat(0xff4d5e, 0.95));
+    this.reTrack.renderOrder = 4;
+    this.reTrack.frustumCulled = false;
+    this.reBand = new THREE.Group();
+    const bandMat = new THREE.LineDashedMaterial({ color: 0xff4d5e, transparent: true, opacity: 0.7, dashSize: 0.03, gapSize: 0.02 });
+    for (let k = 0; k < 2; k++) {
+      const ring = new THREE.LineLoop(new THREE.BufferGeometry(), bandMat);
+      ring.frustumCulled = false;
+      this.reBand.add(ring);
+    }
+    this.reTrack.visible = this.reBand.visible = false;
+    this.scene.add(this.reTrack, this.reBand);
 
     this._bindControls();
     new ResizeObserver(() => this.resize()).observe(this.stage);
@@ -136,11 +186,11 @@ class EarthView {
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 20);
-    this.points = new THREE.Points(g, new THREE.PointsMaterial({
+    this.points = new THREE.Points(g, withShadow(new THREE.PointsMaterial({
       size: 3.8 * this.dpr, sizeAttenuation: false, vertexColors: true, map: this.dotMap,
       // low alpha cut-off so the cloud still shows when faded behind a highlighted constellation
       transparent: true, alphaTest: 0.01, depthWrite: false,
-    }));
+    }), this.sunUniforms));
     this.scene.add(this.points);
     this.positions = pos;
     this._applyOpacity();
@@ -172,10 +222,10 @@ class EarthView {
       g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
       g.setAttribute('color', new THREE.BufferAttribute(col, 3));
       g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 20);
-      this.hl = new THREE.Points(g, new THREE.PointsMaterial({
+      this.hl = new THREE.Points(g, withShadow(new THREE.PointsMaterial({
         size: size * this.dpr, sizeAttenuation: false, vertexColors: true, map: this.dotMap,
         transparent: true, alphaTest: 0.2, depthWrite: false,
-      }));
+      }), this.sunUniforms));
       this.hl.renderOrder = 3;
       this.hlIdx = indices;
       this.scene.add(this.hl);
@@ -215,6 +265,32 @@ class EarthView {
     for (const p of points) if (p) v.push(ecefToScene(p));
     line.geometry.dispose();
     line.geometry = new THREE.BufferGeometry().setFromPoints(v);
+  }
+
+  // Sunlight on: day/night Earth and dots dimmed in the Earth's shadow; off: flat headlight
+  setDayNight(on) {
+    this.earth.material = on ? this.earthDayNight : this.earthFlat;
+    this.sunUniforms.shadowOn.value = on ? 1.0 : 0.0;
+  }
+
+  setReentryGround(track) {
+    // track: ground_track from /api/satellite/<id>/decay, or null to hide
+    if (!track) { this.reTrack.visible = this.reBand.visible = false; return; }
+    this.setLine(this.reTrack, track.ecef_km);
+    this.reTrack.visible = true;
+    const lat = THREE.MathUtils.degToRad(track.lat_limit_deg), r = 1.004;
+    this.reBand.children.forEach((ring, k) => {
+      const y = (k ? -1 : 1) * Math.sin(lat) * r, rho = Math.cos(lat) * r, pts = [];
+      for (let j = 0; j < 180; j++) {
+        const a = (j / 180) * Math.PI * 2;
+        pts.push(new THREE.Vector3(rho * Math.cos(a), y, rho * Math.sin(a)));
+      }
+      ring.geometry.dispose();
+      ring.geometry = new THREE.BufferGeometry().setFromPoints(pts);
+      ring.computeLineDistances();
+    });
+    // When the window spans more than an orbit, it could come down anywhere under the orbit
+    this.reBand.visible = track.orbits_in_window > 1.5;
   }
 
   // ------------------------------------------------------------ camera

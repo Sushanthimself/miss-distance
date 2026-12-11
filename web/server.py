@@ -23,6 +23,7 @@ import sys
 import threading
 import time
 import uuid
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
@@ -34,12 +35,15 @@ import numpy as np
 from flask import Flask, Response, jsonify, render_template, request
 from sgp4.api import SatrecArray
 
+from src import atmosphere, environment, objects, satcat, sun
 from src.constellations import BY_KEY as CONSTELLATION_BY_KEY
 from src.constellations import CONSTELLATIONS, constellation_of, group_members
 from src.constellations import summarize as summarize_constellation
 from src.ingest import SatRecord, download_tle_catalog, parse_tle_catalog, parse_tle_string
+from src.breakup import CATASTROPHIC_J_PER_G, DRAG_CD, Parent, fragment_fates, gabbard_points, simulate_collision
+from src.maneuver import Target, plan_avoidance
 from src.pipeline import effective_params, run_analysis
-from src.reentry import estimate_decay, watch_candidates
+from src.reentry import estimate_decay, final_ground_track, orbit_lifetimes_days, watch_candidates
 from src.propagate import (
     ecef_to_geodetic,
     jd_to_datetime,
@@ -47,7 +51,7 @@ from src.propagate import (
     teme_to_ecef,
     unix_to_jd,
 )
-from src.screening import encounter_track, orbit_track, resolve_start_time
+from src.screening import approach_near, encounter_track, orbit_track, resolve_start_time
 from src.utils import load_settings
 
 log = logging.getLogger("ssa.server")
@@ -91,6 +95,11 @@ def _catalog_path() -> str:
     return rel if os.path.isabs(rel) else os.path.join(_ROOT, rel)
 
 
+def _reference_path(key: str, default: str) -> str:
+    rel = (CONFIG.get("reference_data") or {}).get(key, default)
+    return rel if os.path.isabs(rel) else os.path.join(_ROOT, rel)
+
+
 def _natural_key(name: str) -> list:
     """Sort key that orders embedded numbers numerically."""
     return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", name.upper())]
@@ -122,7 +131,18 @@ def _satellite_payload(sat: SatRecord) -> dict:
         "tle_age_days": round((datetime.now(timezone.utc) - epoch).total_seconds() / 86400.0, 1),
         "is_custom": sat.norad_id in CUSTOM_SATS,
         **_extra_elements(sat),
+        "physical": _physical_payload(sat),
     }
+
+
+def _physical_payload(sat: SatRecord) -> dict:
+    """Size and mass estimates, plus SATCAT status when available."""
+    out = objects.properties(sat).as_dict()
+    entry = satcat.get(sat.norad_id)
+    if entry:
+        out.update(ops_status=entry.ops_status_label or None, owner=entry.owner or None,
+                   launch_date=entry.launch_date or None, decay_date=entry.decay_date or None)
+    return out
 
 
 def _intl_designator(line1: str) -> str:
@@ -169,6 +189,9 @@ def _load_catalog():
         return
 
     t0 = time.perf_counter()
+    satcat.load(_reference_path("satcat", "data/raw/satcat.csv"))
+    atmosphere.configure(_reference_path("atmosphere_table", "data/atmosphere/msis_profiles.npz"),
+                         _reference_path("space_weather", "data/raw/SW-All.csv"))
     catalog = parse_tle_catalog(path)
     with open(path, "rb") as f:
         digest = hashlib.sha1(f.read()).hexdigest()[:12]
@@ -223,7 +246,8 @@ def _ensure_loaded():
 # ---------------------------------------------------------------------------
 def _cache_key(sat: SatRecord, params: dict) -> str:
     raw = json.dumps([sat.line1, sat.line2, CATALOG_META.get("checksum"), params,
-                      CONFIG.get("risk_levels"), CONFIG.get("covariance")], sort_keys=True, default=str)
+                      CONFIG.get("risk_levels"), CONFIG.get("covariance"), satcat.meta()],
+                     sort_keys=True, default=str)
     return hashlib.sha1(raw.encode()).hexdigest()
 
 
@@ -620,14 +644,18 @@ def api_constellation(key):
 # ---------------------------------------------------------------------------
 # Re-entry watch
 # ---------------------------------------------------------------------------
+def _reentry_window() -> dict:
+    return (CONFIG.get("reentry") or {}).get("window") or {}
+
+
 def _reentry_estimates() -> dict:
     """Decay estimates (norad -> DecayEstimate) for the low part of the catalog,
-    computed once per catalog version."""
+    computed once per catalog version and atmosphere."""
     with _REENTRY_LOCK:
-        version = CATALOG_META.get("checksum")
+        version = (CATALOG_META.get("checksum"), id(atmosphere.default_model()))
         if _REENTRY_STATE["version"] != version:
             t0 = time.perf_counter()
-            est = estimate_decay(watch_candidates(CATALOG), max_days=_REENTRY_MAX_DAYS)
+            est = estimate_decay(watch_candidates(CATALOG), max_days=_REENTRY_MAX_DAYS, window=_reentry_window())
             _REENTRY_STATE.update(version=version,
                                   estimates={e.norad_id: e for e in est if e.lifetime_days is not None})
             log.info("Re-entry estimates for %d objects in %.2fs", len(est), time.perf_counter() - t0)
@@ -721,15 +749,79 @@ def api_satellite_decay(norad_id):
     sat = _find_sat(norad_id)
     if not sat:
         return jsonify({"error": "Satellite not found"}), 404
-    est = estimate_decay([sat], max_days=36525.0, record_curve=True)[0]
+    est = estimate_decay([sat], max_days=36525.0, record_curve=True, window=_reentry_window())[0]
     ref = _forecast_start().timestamp()
     epoch_unix = (sat.epoch_jd - 2440587.5) * 86400.0
+    model = atmosphere.default_model()
     payload = {"norad_id": norad_id, "horizon_years": 100,
                "epoch_unix": epoch_unix, "reference_unix": ref,
+               "atmosphere": atmosphere.describe(model),
                **_reentry_payload(sat, est, ref)}
     if est.lifetime_days is not None and est.curve:
         payload["curve"] = [[round(epoch_unix + d * 86400.0, 1), q, Q] for d, q, Q in est.curve]
+        end = epoch_unix + est.lifetime_days * 86400.0
+        f_now, f_end = (float(x) for x in model.sw.at([epoch_unix, end])[0])
+        payload["f107"] = {"epoch": round(f_now, 1), "reentry": round(f_end, 1),
+                           "series": atmosphere.f107_series(epoch_unix, end, 60, model)}
+        payload["ground_track"] = final_ground_track(sat, est)
     return jsonify(payload)
+
+
+# ---------------------------------------------------------------------------
+# Debris environment
+# ---------------------------------------------------------------------------
+_ENV_STATE: dict = {"version": None, "env": None, "payload": None}
+_ENV_LOCK = threading.Lock()
+
+
+def _environment():
+    """The catalog's altitude-shell environment, built once per catalog version."""
+    with _ENV_LOCK:
+        version = (CATALOG_META.get("checksum"), str(satcat.meta()))
+        if _ENV_STATE["version"] != version:
+            t0 = time.perf_counter()
+            env = environment.build(CATALOG)
+            _ENV_STATE.update(version=version, env=env,
+                              payload={"version": CATALOG_META.get("checksum"), **env.as_dict()})
+            log.info("Debris environment built in %.2fs", time.perf_counter() - t0)
+        return _ENV_STATE["env"], _ENV_STATE["payload"]
+
+
+@app.route("/api/environment")
+def api_environment():
+    """Spatial density and expected collision rate per 20 km altitude shell (200–2000 km)."""
+    if not CATALOG:
+        return jsonify({"error": "No catalog loaded"}), 503
+    return jsonify(_environment()[1])
+
+
+@app.route("/api/satellite/<int:norad_id>/environment")
+def api_satellite_environment(norad_id):
+    """Background collision rate of one object with catalogued objects that cannot steer."""
+    sat = _find_sat(norad_id)
+    if not sat:
+        return jsonify({"error": "Satellite not found"}), 404
+    if not CATALOG:
+        return jsonify({"error": "No catalog loaded"}), 503
+    env, _ = _environment()
+    return jsonify({"norad_id": norad_id, **environment.object_rate(env, sat)})
+
+
+@app.route("/api/satellite/<int:norad_id>/sun")
+def api_satellite_sun(norad_id):
+    """Sunlit / penumbra / umbra at ?t=, the β angle, the eclipse fraction per
+    orbit, and the next shadow entry and exit."""
+    sat = _find_sat(norad_id)
+    if not sat:
+        return jsonify({"error": "Satellite not found"}), 404
+    try:
+        at = _time_arg()
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    rep = sun.sun_report(satrec_from_lines(sat.line1, sat.line2), at.timestamp())
+    if rep is None:
+        return jsonify({"error": "SGP4 cannot propagate this object at that time"}), 422
+    return jsonify({"norad_id": norad_id, **rep})
 
 
 @app.route("/api/positions.bin")
@@ -785,6 +877,107 @@ def api_encounter(input_id, cand_id):
         return jsonify({"error": "tca must be an ISO-8601 time"}), 400
     return jsonify({"input_norad": input_id, "candidate_norad": cand_id, "tca_utc": tca_raw,
                     **encounter_track(a, b, tca, span, step)})
+
+
+def _tca_arg() -> datetime:
+    tca = datetime.fromisoformat(request.args.get("tca", "").replace("Z", "+00:00"))
+    return tca if tca.tzinfo else tca.replace(tzinfo=timezone.utc)
+
+
+def _bounded(name: str, lo: float, hi: float, default=None):
+    raw = request.args.get(name, "")
+    if raw == "":
+        return default
+    val = float(raw)
+    if not (lo < val <= hi):
+        raise ValueError(f"{name} must be in ({lo:g}, {hi:g}]")
+    return val
+
+
+@app.route("/api/avoidance/<int:input_id>/<int:cand_id>")
+def api_avoidance(input_id, cand_id):
+    """Smallest avoidance burn against lead time.
+
+    ?tca=ISO and one of ?target_km=<miss km> or ?target_pc=<Pc>; optional
+    ?isp=<s> (default 220, hydrazine) and ?mass=<kg> for the primary.
+    """
+    a, b = _find_sat(input_id), _find_sat(cand_id)
+    if not a or not b:
+        return jsonify({"error": "Satellite not found"}), 404
+    try:
+        tca = _tca_arg()
+        target_km = _bounded("target_km", 0.0, 1000.0)
+        target_pc = _bounded("target_pc", 0.0, 0.5)
+        isp = _bounded("isp", 1.0, 20000.0, 220.0)
+        mass = _bounded("mass", 0.0, 1e7)
+        if (target_km is None) == (target_pc is None):
+            raise ValueError("give exactly one of target_km or target_pc")
+    except ValueError as exc:
+        return jsonify({"error": f"Bad request: {exc}"}), 400
+    try:
+        plan = plan_avoidance(a, b, tca, _forecast_start(), Target(miss_km=target_km, pc=target_pc),
+                              CONFIG.get("covariance", {}), isp_s=isp, mass_kg=mass)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 422
+    return jsonify({"input_norad": input_id, "candidate_norad": cand_id, "tca_utc": request.args["tca"], **plan})
+
+
+@app.route("/api/breakup/<int:input_id>/<int:cand_id>")
+def api_breakup(input_id, cand_id):
+    """What a collision at ?tca=ISO would leave behind (NASA standard breakup
+    model). Optional ?mass_a= / ?mass_b= (kg) override the estimated masses."""
+    a, b = _find_sat(input_id), _find_sat(cand_id)
+    if not a or not b:
+        return jsonify({"error": "Satellite not found"}), 404
+    try:
+        tca_raw = request.args.get("tca", "")
+        tca = _tca_arg()
+        mass_a = _bounded("mass_a", 0.0, 1e7)
+        mass_b = _bounded("mass_b", 0.0, 1e7)
+    except ValueError as exc:
+        return jsonify({"error": f"Bad request: {exc}"}), 400
+    ap = approach_near(a, b, tca)
+    if ap is None:
+        return jsonify({"error": "SGP4 cannot propagate both objects at this TCA"}), 422
+
+    pa, pb = objects.properties(a), objects.properties(b)
+    masses = {
+        "a": {"kg": mass_a if mass_a else pa.mass_kg, "source": "given" if mass_a else pa.mass_source},
+        "b": {"kg": mass_b if mass_b else pb.mass_kg, "source": "given" if mass_b else pb.mass_source},
+    }
+    kind = lambda p: "rb" if p.object_type == "ROCKET_BODY" else "sc"      # noqa: E731
+    seed = zlib.crc32(f"{input_id}/{cand_id}/{tca_raw}".encode())
+    res = simulate_collision(
+        Parent(a.name, masses["a"]["kg"], kind(pa), ap.r_a, ap.v_a),
+        Parent(b.name, masses["b"]["kg"], kind(pb), ap.r_b, ap.v_b), seed=seed)
+    f = res.fragments
+    life = orbit_lifetimes_days(f["a"], f["e"], DRAG_CD * f["am_m2kg"], 100 * 365.25,
+                                incl_deg=np.degrees(f["i"]), t0_unix=(ap.jd - 2440587.5 + ap.fr) * 86400.0)
+
+    def rounded(x, nd):
+        return [round(float(v), nd) if np.isfinite(v) else None for v in x]
+
+    return jsonify({
+        "input_norad": input_id, "candidate_norad": cand_id, "tca_utc": tca_raw,
+        "tca_unix": (ap.jd - 2440587.5 + ap.fr) * 86400.0,
+        "names": {"a": a.name, "b": b.name},
+        "masses": masses,
+        "impact_speed_kms": res.impact_speed_kms,
+        "energy_j_per_g": res.energy_j_per_g,
+        "catastrophic_threshold_j_per_g": CATASTROPHIC_J_PER_G,
+        "catastrophic": res.catastrophic,
+        "mass_parameter_kg": res.mass_parameter_kg,
+        "counts": res.counts,
+        "represented": res.represented,
+        "weight": res.weight,
+        "fates": fragment_fates(res, life),
+        "gabbard": gabbard_points(res),
+        "fragments": {
+            "a_km": rounded(f["a"], 3), "e": rounded(f["e"], 6), "i": rounded(f["i"], 6),
+            "raan": rounded(f["raan"], 6), "argp": rounded(f["argp"], 6), "M": rounded(f["M"], 6),
+            "lifetime_days": rounded(life, 2), "lc_m": rounded(f["lc_m"], 3),
+        },
+    })
 
 
 @app.route("/api/analyze/<int:norad_id>", methods=["POST"])

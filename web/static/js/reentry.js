@@ -231,9 +231,10 @@ function renderReSummary() {
           `<dt><span class="obj-type-dot t-${t}" style="display:inline-block;margin-right:6px"></span>${typeLabel(t)}</dt><dd>${types[t].toLocaleString()}</dd>`).join('')}
       </dl>
     </div>
-    <div class="fine">Each orbit is decayed through a standard atmosphere, with the drag strength calibrated from
-      how fast the TLE says the orbit is already shrinking. Windows are ±30&nbsp;% of the time left (±50&nbsp;% when
-      only B* is available or the orbit is highly elliptical). Satellites that use thrusters, such as active
+    <div class="fine">Each orbit is decayed through NRLMSIS 2.1 air density averaged along the orbit, following the
+      forecast solar cycle, with the drag strength calibrated from how fast the TLE says the orbit is already
+      shrinking. Windows are ±30&nbsp;% of the time left (±50&nbsp;% when only B* is available or the orbit is highly
+      elliptical): in a backtest against real re-entries, ±30&nbsp;% caught 9 in 10 uncontrolled objects. Satellites that use thrusters, such as active
       constellation members, can stay up longer or be brought down on purpose.</div>
     <button class="btn-ghost wide" type="button" onclick="showTab('catalog')">Back to the catalog</button>`;
 }
@@ -284,6 +285,7 @@ function scrollReGroup(status) {
 // ---------------------------------------------------------------------------
 async function loadDecay(norad) {
   decayData = null;
+  if (earthView) earthView.setReentryGround(null);
   $('decayBox').innerHTML = '<div class="fine">Estimating…</div>';
   try {
     const d = await fetchJSON(`/api/satellite/${norad}/decay`);
@@ -307,6 +309,10 @@ function renderDecay(d) {
   }
   const st = RE_STATUS[d.status] || RE_STATUS.LATER;
   const half = (d.window_end_unix - d.window_start_unix) / 2 / 86400;
+  const g = d.ground_track;
+  // Draw the ground track only while the re-entry is within reach of the timeline (two weeks)
+  if (earthView) earthView.setReentryGround(g && d.lifetime_days != null && Math.abs(d.predicted_unix - reNow()) < 14 * 86400 ? g : null);
+  const f = d.f107;
   box.innerHTML = `
     <div class="decay-when">Re-entry ≈ ${fmtDate(d.predicted_unix)}</div>
     <div class="decay-rel" style="color:${st.color}"><span id="decayRel">${reRelative(d, reNow())}</span> · ± ${fmtSpan(half)}</div>
@@ -316,9 +322,12 @@ function renderDecay(d) {
       <dt>Lifetime</dt><dd>${fmtSpan(d.lifetime_days)} <span class="dim">from the TLE epoch</span></dd>
       <dt>Drag from</dt><dd>${RE_METHOD[d.method] || d.method}</dd>
       <dt>Cd·A/m</dt><dd>${d.ballistic_m2kg ? `${d.ballistic_m2kg.toFixed(4)} m²/kg` : '—'}</dd>
+      ${f ? `<dt>Solar flux</dt><dd>F10.7 ${Math.round(f.epoch)} → ${Math.round(f.reentry)} <span class="dim">· 81-day mean, epoch → re-entry</span></dd>` : ''}
+      ${g ? `<dt>Could fall</dt><dd>${g.orbits_in_window > 1.5 ? `anywhere between ${g.lat_limit_deg.toFixed(0)}°N and ${g.lat_limit_deg.toFixed(0)}°S` : 'along the red track'} ${g.orbits_in_window <= 50 ? `<span class="dim">· window ≈ ${g.orbits_in_window} orbits</span>` : ''}</dd>` : ''}
       <dt>Confidence</dt><dd>${d.confidence === 'LOW' ? '<span class="re-low">Low</span>' : 'Medium'} <span class="dim">· ±${d.uncertainty_pct}% of time left</span></dd>
     </dl>
-    ${d.notes.map((n) => `<div class="fine">${escapeHtml(n)}</div>`).join('')}`;
+    ${d.notes.map((n) => `<div class="fine">${escapeHtml(n)}</div>`).join('')}
+    ${d.atmosphere ? `<div class="fine dim">Atmosphere: ${escapeHtml(d.atmosphere.model)}.</div>` : ''}`;
 }
 
 function refreshDecayRelative() {

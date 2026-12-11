@@ -16,6 +16,7 @@ import math
 import ssl
 import urllib.request
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import List
 
@@ -35,11 +36,14 @@ CELESTRAK_ACTIVE_URL = (
 )
 
 
-def download_tle_catalog(output_path: str = "data/raw/active.tle", url: str = "") -> str:
-    """Download a TLE catalog (CelesTrak active by default) and replace
-    *output_path* atomically, only if the download parses."""
+def download_file(url: str, output_path: str, validate=None, timeout: float = 120.0) -> bytes:
+    """Download *url* and replace *output_path* atomically.
+
+    ``validate(data: bytes)`` may raise to refuse the download, so a good
+    file is never replaced by an error page.
+    """
     Path(output_path).parent.mkdir(parents=True, exist_ok=True)
-    log.info("Downloading TLEs from %s", url or CELESTRAK_ACTIVE_URL)
+    log.info("Downloading %s", url)
 
     # Certificate verification stays on. If a corporate proxy intercepts TLS,
     # point SSL_CERT_FILE at its CA bundle instead of disabling checks.
@@ -49,21 +53,37 @@ def download_tle_catalog(output_path: str = "data/raw/active.tle", url: str = ""
     except ImportError:
         ctx = ssl.create_default_context()
 
-    req = urllib.request.Request(
-        url or CELESTRAK_ACTIVE_URL,
-        headers={"User-Agent": "ssa-collision-analyzer/1.0"},
-    )
-    with urllib.request.urlopen(req, context=ctx, timeout=60) as response:
+    req = urllib.request.Request(url, headers={"User-Agent": "ssa-collision-analyzer/1.0"})
+    with urllib.request.urlopen(req, context=ctx, timeout=timeout) as response:
         data = response.read()
-
-    # Refuse to replace a good catalog with something that is not TLE text.
-    if not parse_tle_string(data.decode("utf-8", errors="ignore")):
-        raise ValueError("Downloaded data contains no valid TLE entries")
+    if validate:
+        validate(data)
 
     tmp = Path(output_path).with_suffix(".tmp")
     tmp.write_bytes(data)
     tmp.replace(output_path)
-    log.info("Saved TLE catalog to %s", output_path)
+    log.info("Saved %s", output_path)
+    return data
+
+
+def download_tle_catalog(output_path: str = "data/raw/active.tle", url: str = "",
+                         history_dir: str | None = None) -> str:
+    """Download a TLE catalog (CelesTrak active by default) and replace
+    *output_path* atomically, only if the download parses.
+
+    Each download is also kept as ``<history_dir>/3le-YYYYMMDD.txt`` (default:
+    ``history/`` next to the catalog), so catalogs a few days apart build up
+    for ``scripts/calibrate_tle_errors.py``.
+    """
+    def _check(data: bytes):
+        # Refuse to replace a good catalog with something that is not TLE text.
+        if not parse_tle_string(data.decode("utf-8", errors="ignore")):
+            raise ValueError("Downloaded data contains no valid TLE entries")
+
+    data = download_file(url or CELESTRAK_ACTIVE_URL, output_path, _check, timeout=60)
+    hist = Path(history_dir) if history_dir else Path(output_path).parent / "history"
+    hist.mkdir(parents=True, exist_ok=True)
+    (hist / f"3le-{datetime.now(timezone.utc):%Y%m%d}.txt").write_bytes(data)
     return output_path
 
 

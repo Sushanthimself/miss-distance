@@ -14,3 +14,8 @@ venv/
 # Generated reports
 data/processed/*.tmp
 data/raw/*.tmp
+
+# Downloaded reference data (python scripts/fetch_data.py)
+data/raw/satcat.csv
+data/raw/SW-All.csv
+data/raw/history/
